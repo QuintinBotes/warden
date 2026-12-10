@@ -1,0 +1,16 @@
+# Nothing here may reach an image layer: secrets, history, local data.
+.git
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/*.sqlite
+**/node_modules
+**/dist
+**/.next
+**/out
+**/.turbo
+**/.warden
+graphify-out
+research_notes
+reports

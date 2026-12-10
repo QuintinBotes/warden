@@ -26,7 +26,6 @@ export {
   runTier as wardenRunTier,
   runAgent as wardenRunAgent,
   aggregate as wardenAggregate,
-  CLI_LAUNCHER,
 } from './warden-cli.js';
 export {
   defaultExec,

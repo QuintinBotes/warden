@@ -8,6 +8,7 @@ import {
   type SchemathesisCheckFailure,
   type SchemathesisEndpointResult,
   type SchemathesisReport,
+  withoutSecrets,
 } from '@warden/core';
 
 /**
@@ -163,7 +164,7 @@ export function runSchemathesis(
   return new Promise<void>((resolve, reject) => {
     const child = spawn(command, args, {
       cwd: opts.cwd,
-      env: { ...process.env, ...opts.env },
+      env: { ...withoutSecrets(process.env), ...opts.env },
     });
     let stderr = '';
     child.stderr.on('data', (chunk: Buffer) => {

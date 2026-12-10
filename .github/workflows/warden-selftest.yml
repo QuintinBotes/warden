@@ -1,32 +1,29 @@
 name: Warden Self-Test
 
-# Warden reviews its own pull requests (dogfood). The change-surface analysis is
-# keyless and always runs; the AI agent runs only if an ANTHROPIC_API_KEY secret is set.
+# Warden reviews its own pull requests (dogfood): the change-surface analysis, which needs no key.
+# The job builds and runs the pull request's code, so it is given no secret and no write access.
 
 on:
   pull_request:
 
 permissions:
   contents: read
-  pull-requests: write
-  checks: write
 
 jobs:
   warden:
     name: 🛡️ Warden QA
     runs-on: ubuntu-latest
-    env:
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: pnpm/action-setup@v6
         with:
           version: 10.14.0
       - uses: actions/setup-node@v6
         with:
-          node-version: 20
+          node-version: 24
           cache: pnpm
       - name: Install
         run: pnpm install --frozen-lockfile
@@ -57,7 +54,3 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           node packages/cli/dist/bin/warden.js plan --name "PR #$PR_NUMBER" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: AI exploratory agent (requires ANTHROPIC_API_KEY secret)
-        if: ${{ env.ANTHROPIC_API_KEY != '' }}
-        run: node packages/cli/dist/bin/warden.js agent --strategy generative --output warden-report.json

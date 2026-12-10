@@ -1,42 +1,30 @@
 /**
- * How Warden names its own CLI to anything that shells out to it: the GitHub Action, the
- * workflow `warden init` scaffolds, and the commands in the docs.
+ * How Warden gets its own CLI onto a CI runner, for the GitHub Action and for the workflow
+ * `warden init` scaffolds.
  *
- * The rule is one line long: **never hand a package manager the bare name `warden`.** On
- * npm that name belongs to an unrelated package published in 2014 ("A wrapper for
- * Panopticon", latest 0.1.1) which declares no `bin`. `npx warden analyze …` therefore
- * downloads a stranger's tarball and exits with "could not determine executable to run" —
- * a third-party download where the user asked for Warden, and an error naming nothing they
- * can act on. Naming the scoped package makes the resolution unambiguous, and while
- * `@warden/cli` is unpublished it turns that silent substitution into a plain 404 for a
- * package the reader can look up.
- *
- * Nothing here claims `@warden/cli` is installable from npm today; it is not (see
- * docs/cli.md, "Installing"). This module only guarantees that when it is, the name that
- * resolves is Warden's.
+ * The rule: **the code that runs comes from a Warden release, and nothing in the pull request
+ * can choose it.** Both used to run `npx --package=@warden/cli`, inside the checkout, with the
+ * model key in the environment. That package is not published, so whoever publishes it first
+ * chooses what runs; and npx consults the checkout's `node_modules` and `.npmrc` before the
+ * registry, so a pull request could choose instead. Building a pinned release outside the
+ * checkout leaves neither any say.
  */
 
-/** The npm package that contains the CLI. `warden`, unscoped, is somebody else's package. */
-export const CLI_PACKAGE = '@warden/cli';
-
-/** The executable {@link CLI_PACKAGE} installs. */
+/** The executable. */
 export const CLI_BIN = 'warden';
 
-/** The launcher every generated CLI call uses. */
-export const CLI_LAUNCHER = 'npx';
+/** The built CLI, from the root of a Warden checkout. */
+export const CLI_ENTRY = 'packages/cli/dist/bin/warden.js';
 
 /**
- * argv for {@link CLI_LAUNCHER} that runs `warden <subcommand…>` out of {@link CLI_PACKAGE}.
- *
- * `--yes` because a CI runner has no TTY on which to answer npx's install prompt, and `--`
- * because without it npx claims leading flags (`--base`, `--grep`) as its own.
+ * Where the source comes from, and the release a scaffolded workflow pins. v0.4.1 and older lack
+ * flags the scaffold uses, so this names the next release.
  */
-export function cliLauncherArgs(subcommand: string[]): string[] {
-  return ['--yes', `--package=${CLI_PACKAGE}`, '--', CLI_BIN, ...subcommand];
-}
+export const CLI_REPOSITORY = 'https://github.com/QuintinBotes/warden.git';
+export const CLI_RELEASE = 'v0.4.2';
 
-/**
- * The same call as a shell prefix, for generated workflow steps and documentation:
- * `npx --yes --package=@warden/cli -- warden`. Append the subcommand and its flags.
- */
-export const CLI_COMMAND_PREFIX = `${CLI_LAUNCHER} --yes --package=${CLI_PACKAGE} -- ${CLI_BIN}`;
+/** argv for `npx`, in order, that builds the CLI from the root of a Warden checkout. */
+export const CLI_BUILD_STEPS = [
+  ['--yes', 'pnpm@10.14.0', '--filter', '@warden/cli...', 'install', '--frozen-lockfile'],
+  ['--yes', 'pnpm@10.14.0', '--filter', '@warden/cli...', 'build'],
+];

@@ -16,7 +16,14 @@
  * reached in a real Action, never in unit tests.
  */
 import { posix as path } from 'node:path';
-import type { PullRequest } from '@warden/core';
+import {
+  CLI_ENTRY,
+  ConfigError,
+  MODEL_KEYS,
+  VCS_TOKENS,
+  withoutSecrets,
+  type PullRequest,
+} from '@warden/core';
 import { firePluginHooks } from '@warden/orchestrator';
 import { defaultExec, defaultFs, resolveCore, resolveOctokit } from './defaults.js';
 import { loadPrEvent, resolveRepo } from './event.js';
@@ -75,6 +82,15 @@ export async function run(deps: ActionDeps = {}): Promise<RunResult> {
   const fs = deps.fs ?? defaultFs;
   const eventPath = deps.eventPath ?? env.GITHUB_EVENT_PATH;
 
+  // This event runs with the base repository's secrets, whoever opened the pull request. Every
+  // tier below runs that pull request's code.
+  if (env.GITHUB_EVENT_NAME === 'pull_request_target') {
+    throw new ConfigError(
+      "Warden runs the pull request's own code, and pull_request_target would give that code " +
+        "this repository's secrets. Use `on: pull_request` instead.",
+    );
+  }
+
   // ── Inputs ────────────────────────────────────────────────────────────────
   const provider = core.getInput('provider') || 'anthropic';
   const model = core.getInput('model');
@@ -121,13 +137,17 @@ export async function run(deps: ActionDeps = {}): Promise<RunResult> {
   const reportsDir = env.WARDEN_REPORTS_DIR || 'warden-reports';
   const artifactsDir = env.WARDEN_ARTIFACTS_DIR || 'warden-artifacts';
   const appUrl = env.WARDEN_BASE_URL || 'http://localhost:3000';
-  const childEnv: NodeJS.ProcessEnv = {
-    ...env,
+  // Each step gets the credentials it uses and no others. The test tiers run the pull request's
+  // code, so they get none.
+  const execOpts = { env: withoutSecrets(env), cwd };
+  const reportOpts = { env: withoutSecrets(env, VCS_TOKENS), cwd };
+  const agentEnv: NodeJS.ProcessEnv = {
+    ...withoutSecrets(env, MODEL_KEYS),
     ANTHROPIC_API_KEY: apiKey,
     WARDEN_PROVIDER: provider,
     ...(model ? { WARDEN_MODEL: model } : {}),
   };
-  const execOpts = { env: childEnv, cwd };
+  const agentOpts = { env: agentEnv, cwd };
 
   // ── Tier: analyze the change surface ────────────────────────────────────────
   // `warden analyze` shells `git diff <base> <head>`, which cannot run when the base commit is not
@@ -180,7 +200,7 @@ export async function run(deps: ActionDeps = {}): Promise<RunResult> {
     core.warning(
       'Warden: no warden.config found in this repository — the risk score, the tier selection ' +
         "and the gate below used Warden's built-in defaults, not this repository's. Run " +
-        '`npx warden init` to configure it.',
+        `\`node <warden checkout>/${CLI_ENTRY} init\` to configure it.`,
     );
   }
 
@@ -237,12 +257,14 @@ export async function run(deps: ActionDeps = {}): Promise<RunResult> {
         strategy,
         url: appUrl,
         prNumber: pr.number,
+        // A diff nobody could read is not handed on: the agent still runs, without it.
+        ...(riskScore !== null && { baseSha: pr.baseSha, headSha: pr.headSha }),
         provider,
         model: model || undefined,
         // Deliberately not under `reportsDir`: an AgentOutput is not a CTRF report, and the
         // aggregate step parses every `*.json` there as one.
         output: path.join(artifactsDir, 'exploratory.json'),
-        ...execOpts,
+        ...agentOpts,
       }),
     );
     agentOutcome =
@@ -257,7 +279,7 @@ export async function run(deps: ActionDeps = {}): Promise<RunResult> {
   // ── Tier: aggregate + gate ──────────────────────────────────────────────────
   let report: AggregateReport;
   try {
-    report = await aggregate(exec, { reportsDir, prNumber: pr.number, ...execOpts });
+    report = await aggregate(exec, { reportsDir, prNumber: pr.number, ...reportOpts });
   } catch (err) {
     // Fail closed: a gate that could not be evaluated must not post a green check that unblocks
     // the merge. Surface the crash as a BLOCK rather than defaulting to PASS.

@@ -46,7 +46,7 @@ pnpm -w typecheck   # type-check all packages
 pnpm -w lint        # formatting check
 ```
 
-Requires Node 20+ and pnpm 10+.
+Requires Node 22.12+ and pnpm 10+.
 
 ## License
 

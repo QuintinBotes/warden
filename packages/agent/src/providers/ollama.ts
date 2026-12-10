@@ -1,6 +1,7 @@
 import {
   ProviderError,
   type GenerateOptions,
+  type LLMChat,
   type LLMProvider,
   type Tool,
   type ToolCallResult,
@@ -106,6 +107,59 @@ export class OllamaProvider implements LLMProvider {
     };
   }
 
+  startChat(tools: Tool[], options?: GenerateOptions): LLMChat {
+    const messages: Record<string, unknown>[] = options?.systemPrompt
+      ? [{ role: 'system', content: options.systemPrompt }]
+      : [];
+    return {
+      send: async (input) => {
+        if (typeof input === 'string') messages.push({ role: 'user', content: input });
+        else {
+          for (const r of input) {
+            messages.push({ role: 'tool', tool_name: r.name, content: r.content });
+          }
+        }
+        const response = (await this.post('/api/chat', {
+          model: options?.model ?? this.defaults.model,
+          messages,
+          stream: false,
+          tools: tools.map((t) => ({
+            type: 'function',
+            function: { name: t.name, description: t.description, parameters: t.inputSchema },
+          })),
+        })) as {
+          message?: {
+            content?: string;
+            tool_calls?: { function?: { name?: string; arguments?: unknown } }[];
+          };
+          done_reason?: string;
+          prompt_eval_count?: number;
+          eval_count?: number;
+        };
+        if (response.message) messages.push(response.message as Record<string, unknown>);
+        const toolCalls = (response.message?.tool_calls ?? []).map((call, i) => ({
+          id: String(i),
+          name: call.function?.name ?? '',
+          input: call.function?.arguments,
+        }));
+        return {
+          text: response.message?.content ?? '',
+          toolCalls,
+          stop:
+            response.done_reason === 'length'
+              ? 'truncated'
+              : toolCalls.length > 0
+                ? 'tools'
+                : 'done',
+          usage: {
+            inputTokens: response.prompt_eval_count ?? 0,
+            outputTokens: response.eval_count ?? 0,
+          },
+        };
+      },
+    };
+  }
+
   private async call(prompt: string, options?: GenerateOptions): Promise<OllamaGenerateResponse> {
     const body: Record<string, unknown> = {
       model: options?.model ?? this.defaults.model,
@@ -118,9 +172,13 @@ export class OllamaProvider implements LLMProvider {
     if (options?.maxTokens !== undefined) ollamaOptions.num_predict = options.maxTokens;
     if (Object.keys(ollamaOptions).length > 0) body.options = ollamaOptions;
 
+    return (await this.post('/api/generate', body)) as OllamaGenerateResponse;
+  }
+
+  private async post(route: string, body: Record<string, unknown>): Promise<unknown> {
     let res: Awaited<ReturnType<FetchLike>>;
     try {
-      res = await this.fetchImpl(`${this.defaults.baseUrl}/api/generate`, {
+      res = await this.fetchImpl(`${this.defaults.baseUrl}${route}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(body),
@@ -132,6 +190,6 @@ export class OllamaProvider implements LLMProvider {
     if (!res.ok) {
       throw new ProviderError(`Ollama request failed: ${res.status} ${res.statusText}`);
     }
-    return (await res.json()) as OllamaGenerateResponse;
+    return res.json();
   }
 }

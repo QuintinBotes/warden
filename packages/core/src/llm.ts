@@ -25,6 +25,31 @@ export interface ToolCallResult {
   raw: unknown;
 }
 
+/** What one turn of an {@link LLMChat} came back with. */
+export interface ChatTurn {
+  text: string;
+  toolCalls: { id: string; name: string; input: unknown }[];
+  /**
+   * Why the model stopped. `truncated` and `refused` are not answers: a caller that treats
+   * either as `done` reports a clean result for work that never happened.
+   */
+  stop: 'tools' | 'done' | 'truncated' | 'refused';
+  /** Cache reads are left out: they cost a tenth and would drown the rest. */
+  usage: { inputTokens: number; outputTokens: number };
+}
+
+export interface ChatToolResult {
+  id: string;
+  name: string;
+  content: string;
+  isError?: boolean;
+}
+
+/** A multi-turn conversation. The provider keeps the history in its own wire format. */
+export interface LLMChat {
+  send(input: string | ChatToolResult[]): Promise<ChatTurn>;
+}
+
 /** A single image input for multimodal generation. */
 export interface ImagePart {
   mimeType: 'image/png' | 'image/jpeg' | 'image/webp';
@@ -39,6 +64,8 @@ export interface LLMProvider {
     tools: Tool[],
     options?: GenerateOptions,
   ): Promise<ToolCallResult>;
+  /** Opens a multi-turn tool-using conversation — what an agent that acts needs. */
+  startChat?(tools: Tool[], options?: GenerateOptions): LLMChat;
   streamText?(prompt: string): AsyncIterable<string>;
   /** Multimodal generation. Optional — providers without vision omit it, and the
    *  visual judge falls back to the pixel floor when it is absent. */

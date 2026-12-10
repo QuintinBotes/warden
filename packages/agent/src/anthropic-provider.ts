@@ -1,7 +1,9 @@
 import Anthropic from '@anthropic-ai/sdk';
 import {
   ProviderError,
+  type ChatTurn,
   type GenerateOptions,
+  type LLMChat,
   type LLMProvider,
   type Tool,
   type ToolCallResult,
@@ -43,6 +45,7 @@ export function mapToAnthropicTool(tool: Tool): AnthropicTool {
 
 interface ContentBlockLike {
   type?: string;
+  id?: string;
   text?: string;
   name?: string;
   input?: unknown;
@@ -66,6 +69,13 @@ function extractToolCalls(response: unknown): { name: string; input: unknown }[]
     .map((block) => ({ name: block.name as string, input: block.input }));
 }
 
+/** A cut-off or refused answer must not be read as a short one: "no findings" would be a lie. */
+function assertComplete(response: unknown): void {
+  const stop = (response as { stop_reason?: string } | null | undefined)?.stop_reason;
+  if (stop === 'refusal') throw new ProviderError('Claude refused the request.');
+  if (stop === 'max_tokens') throw new ProviderError('Claude ran out of output tokens.');
+}
+
 export interface AnthropicProviderDefaults {
   model: string;
 }
@@ -80,6 +90,7 @@ export class AnthropicProvider implements LLMProvider {
 
   async generateText(prompt: string, options?: GenerateOptions): Promise<string> {
     const response = await this.call(this.baseArgs(prompt, options));
+    assertComplete(response);
     return extractText(response);
   }
 
@@ -92,6 +103,7 @@ export class AnthropicProvider implements LLMProvider {
       ...this.baseArgs(prompt, options),
       tools: tools.map(mapToAnthropicTool),
     });
+    assertComplete(response);
     const text = extractText(response);
     return {
       text: text.length > 0 ? text : undefined,
@@ -100,13 +112,61 @@ export class AnthropicProvider implements LLMProvider {
     };
   }
 
+  startChat(tools: Tool[], options?: GenerateOptions): LLMChat {
+    const messages: Record<string, unknown>[] = [];
+    const { messages: _first, ...base } = this.baseArgs('', options);
+    return {
+      send: async (input) => {
+        messages.push({
+          role: 'user',
+          content:
+            typeof input === 'string'
+              ? input
+              : input.map((r) => ({
+                  type: 'tool_result',
+                  tool_use_id: r.id,
+                  content: r.content,
+                  ...(r.isError && { is_error: true }),
+                })),
+        });
+        const response = (await this.call({
+          ...base,
+          tools: tools.map(mapToAnthropicTool),
+          cache_control: { type: 'ephemeral' },
+          messages,
+        })) as { content?: unknown; stop_reason?: string; usage?: Record<string, number> };
+        // Back exactly as received: thinking blocks are rejected if they are dropped or edited.
+        messages.push({ role: 'assistant', content: response.content });
+
+        const stops: Record<string, ChatTurn['stop']> = {
+          tool_use: 'tools',
+          max_tokens: 'truncated',
+          refusal: 'refused',
+        };
+        return {
+          text: extractText(response),
+          toolCalls: contentBlocks(response)
+            .filter((b) => b.type === 'tool_use' && typeof b.name === 'string')
+            .map((b) => ({ id: b.id ?? '', name: b.name as string, input: b.input })),
+          stop: stops[response.stop_reason ?? ''] ?? 'done',
+          usage: {
+            inputTokens:
+              (response.usage?.input_tokens ?? 0) +
+              (response.usage?.cache_creation_input_tokens ?? 0),
+            outputTokens: response.usage?.output_tokens ?? 0,
+          },
+        };
+      },
+    };
+  }
+
   private baseArgs(prompt: string, options?: GenerateOptions): Record<string, unknown> {
     const args: Record<string, unknown> = {
       model: options?.model ?? this.defaults.model,
-      max_tokens: options?.maxTokens ?? 8192,
+      max_tokens: options?.maxTokens ?? 16000,
       messages: [{ role: 'user', content: prompt }],
     };
-    if (options?.temperature !== undefined) args.temperature = options.temperature;
+    // No `temperature`: current Claude models answer a request that sets one with a 400.
     if (options?.systemPrompt !== undefined) args.system = options.systemPrompt;
     return args;
   }

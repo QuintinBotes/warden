@@ -49,7 +49,10 @@ export function featureName(changeSurface?: ChangeSurface, diff?: DiffFile[]): s
   return 'change';
 }
 
-/** Renders a compact textual summary of the change for inclusion in a prompt. */
+/** Most of a diff a prompt will carry. */
+const DIFF_CHARS = 60_000;
+
+/** Renders a textual summary of the change for inclusion in a prompt. */
 export function summarizeChange(changeSurface?: ChangeSurface, diff?: DiffFile[]): string {
   const lines: string[] = [];
   if (changeSurface) {
@@ -64,6 +67,16 @@ export function summarizeChange(changeSurface?: ChangeSurface, diff?: DiffFile[]
     lines.push('Diff files:');
     for (const file of diff) {
       lines.push(`  - ${file.status} ${file.path}`);
+    }
+    let budget = DIFF_CHARS;
+    for (const { patch } of diff) {
+      if (!patch) continue;
+      if (budget <= 0) {
+        lines.push('', '[the rest of the diff is too long to show]');
+        break;
+      }
+      lines.push('', patch.length > budget ? `${patch.slice(0, budget)}\n[truncated]` : patch);
+      budget -= patch.length;
     }
   }
   return lines.length > 0 ? lines.join('\n') : 'No structured change information was provided.';

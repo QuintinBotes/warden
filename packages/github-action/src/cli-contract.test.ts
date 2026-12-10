@@ -190,7 +190,7 @@ describe('the action asks the CLI for the machine-readable report', () => {
 
     await aggregate(exec, { reportsDir: 'warden-reports', prNumber: 12 });
 
-    expect(subcommandArgv(sent)).toEqual([
+    expect(sent).toEqual([
       'report',
       'aggregate',
       '--reports',
@@ -223,14 +223,6 @@ function allCommands(cmd: Command): Command[] {
 interface ParsedCall {
   path: string;
   opts: Record<string, unknown>;
-}
-
-/** The subcommand argv, with npx's own launcher flags (`--yes --package=… --`) stripped. */
-function subcommandArgv(args: string[]): string[] {
-  const bin = args.indexOf('warden');
-  expect(bin, `no \`warden\` in ${args.join(' ')}`).toBeGreaterThan(-1);
-  expect(args.slice(0, bin).join(' ')).toContain('@warden/cli');
-  return args.slice(bin + 1);
 }
 
 /**
@@ -349,8 +341,8 @@ const REPORT_RESULT = {
 /** An `exec` that validates argv against the real CLI and answers as the real CLI answers. */
 function contractExec(calls: ParsedCall[]): ExecFn {
   return (command, argv) => {
-    expect(command).toBe('npx');
-    const call = parseWithRealCli(subcommandArgv(argv));
+    expect(command).toBe('warden');
+    const call = parseWithRealCli(argv);
     calls.push(call);
 
     if (call.path === 'analyze') {

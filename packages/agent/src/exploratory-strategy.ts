@@ -1,37 +1,16 @@
+import path from 'node:path';
 import {
   BrowserError,
+  ProviderError,
   type AgentInput,
   type AgentOutput,
   type AgentStrategy,
   type ExploratoryFinding,
-  type Tool,
 } from '@warden/core';
 import { renderCujMissionBrief } from '@warden/cuj';
 import { EXPLORATORY_SYSTEM_PROMPT } from './prompts';
-import {
-  asRecord,
-  normalizeSeverity,
-  normalizeSteps,
-  summarizeChange,
-  summarizeFixtures,
-} from './strategy-support';
-
-/** Tool the model calls to report a single bug it found while exploring. */
-const REPORT_FINDING_TOOL: Tool = {
-  name: 'report_finding',
-  description: 'Report a single bug or issue discovered while exploring the application.',
-  inputSchema: {
-    type: 'object',
-    properties: {
-      title: { type: 'string', description: 'Short summary of the issue.' },
-      severity: { type: 'string', enum: ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'] },
-      steps: { type: 'array', items: { type: 'string' }, description: 'Steps to reproduce.' },
-      expected: { type: 'string', description: 'Expected behaviour.' },
-      actual: { type: 'string', description: 'Actual (buggy) behaviour.' },
-    },
-    required: ['title', 'severity', 'expected', 'actual'],
-  },
-};
+import { EXPLORE_TOOLS, explore, type ExploreResult } from './explore';
+import { summarizeChange, summarizeFixtures } from './strategy-support';
 
 const SEVERITY_ORDER: Record<ExploratoryFinding['severity'], number> = {
   CRITICAL: 0,
@@ -41,10 +20,8 @@ const SEVERITY_ORDER: Record<ExploratoryFinding['severity'], number> = {
 };
 
 /**
- * Exploratory strategy — "browse and break things". Drives the injected
- * {@link BrowserSession} to probe the changed surface, asks the provider (Claude) to reason
- * about what to attack, and turns the model's `report_finding` tool calls into
- * {@link ExploratoryFinding}s plus a Markdown QA report.
+ * Exploratory strategy — "browse and break things". Builds the mission from the change under
+ * test, then lets the model drive the injected browser (see {@link explore}).
  */
 export class ExploratoryStrategy implements AgentStrategy {
   readonly name = 'exploratory' as const;
@@ -54,39 +31,31 @@ export class ExploratoryStrategy implements AgentStrategy {
     if (!browser) {
       throw new BrowserError('Exploratory strategy requires a BrowserSession (input.browser).');
     }
-
-    const targetUrl = input.url ?? '/';
-    await browser.goto(targetUrl);
-    const page = await browser.readPage();
-    const screenshotPath = 'exploratory-initial.png';
-    await browser.screenshot(screenshotPath);
-    // Any UI change should also be exercised on a mobile viewport.
-    const mobile = config.browser.mobileViewport;
-    await browser.setViewport(mobile.width, mobile.height);
-
-    // Additive: when a CUJ is supplied as the mission brief, walk its ordered steps so the
-    // model explores the journey that matters rather than a bare URL. Behaviour is unchanged
-    // when `input.cuj` is absent.
-    if (input.cuj) {
-      const orderedSteps = [...input.cuj.steps].sort((a, b) => a.order - b.order);
-      for (const step of orderedSteps) {
-        await browser.act(`CUJ step ${step.order}: ${step.name}`);
-      }
+    if (!provider.startChat) {
+      throw new ProviderError(
+        `The "${provider.name}" provider cannot hold a tool-using conversation, which exploring needs.`,
+      );
     }
 
+    const targetUrl = input.url ?? '/';
     const promptParts: string[] = [];
     if (input.cuj) {
-      promptParts.push(renderCujMissionBrief(input.cuj), '');
+      const steps = [...input.cuj.steps].sort((a, b) => a.order - b.order);
+      promptParts.push(
+        renderCujMissionBrief(input.cuj),
+        'Walk these steps in order before anything else:',
+        ...steps.map((step) => `${step.order}. ${step.name}`),
+        '',
+      );
     }
     promptParts.push(
       `Target URL: ${targetUrl}`,
-      `Page title: ${page.title}`,
-      `Visible text (truncated): ${page.text.slice(0, 2000)}`,
       '',
       'Change under test:',
+      '<change>',
       summarizeChange(input.changeSurface, input.diff),
+      '</change>',
     );
-
     if (input.fixtures) {
       promptParts.push(
         '',
@@ -96,51 +65,60 @@ export class ExploratoryStrategy implements AgentStrategy {
           'from the page.',
       );
     }
+    promptParts.push('', 'Explore the application and report every bug you can show.');
 
-    promptParts.push(
-      '',
-      'Explore the application and call report_finding for every issue you find.',
-    );
-    const prompt = promptParts.join('\n');
-
-    const result = await provider.generateWithTools(prompt, [REPORT_FINDING_TOOL], {
-      systemPrompt: EXPLORATORY_SYSTEM_PROMPT,
-      model: config.ai.model,
+    const artifactsDir = input.artifactsDir;
+    const result = await explore({
+      chat: provider.startChat(EXPLORE_TOOLS, {
+        systemPrompt: EXPLORATORY_SYSTEM_PROMPT,
+        model: config.ai.model,
+      }),
+      session: browser,
+      prompt: promptParts.join('\n'),
+      startUrl: targetUrl,
+      config,
+      ...(artifactsDir && {
+        saveScreenshot: async (session, index) => {
+          const file = path.join(artifactsDir, `finding-${index}.png`);
+          await session.screenshot(file);
+          return file;
+        },
+      }),
     });
 
-    const findings = result.toolCalls
-      .filter((call) => call.name === 'report_finding')
-      .map((call) => toFinding(call.input, screenshotPath))
-      .sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]);
-
+    const findings = result.findings.sort(
+      (a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity],
+    );
     return {
       findings,
-      markdownReport: renderReport(targetUrl, findings, result.text),
+      run: result.run,
+      markdownReport: renderReport(targetUrl, findings, result),
     };
   }
 }
 
-function toFinding(input: unknown, screenshotPath: string): ExploratoryFinding {
-  const record = asRecord(input);
-  return {
-    title: typeof record.title === 'string' ? record.title : 'Untitled finding',
-    severity: normalizeSeverity(record.severity),
-    steps: normalizeSteps(record.steps),
-    expected: typeof record.expected === 'string' ? record.expected : '',
-    actual: typeof record.actual === 'string' ? record.actual : '',
-    screenshotPath:
-      typeof record.screenshotPath === 'string' ? record.screenshotPath : screenshotPath,
-  };
-}
+const STOP_NOTES: Record<ExploreResult['run']['stopped'], string> = {
+  done: '',
+  max_steps: ' It stopped at the step limit, so parts of the app were not looked at.',
+  max_tokens: ' It stopped at the token limit, so parts of the app were not looked at.',
+  timeout: ' It stopped at the time limit, so parts of the app were not looked at.',
+};
 
 function renderReport(
   targetUrl: string,
   findings: ExploratoryFinding[],
-  summary: string | undefined,
+  { run, summary }: ExploreResult,
 ): string {
-  const lines: string[] = ['# Exploratory QA Report', '', `**Target:** ${targetUrl}`, ''];
+  const { inputTokens, outputTokens } = run.usage;
+  const lines: string[] = [
+    '# Exploratory QA Report',
+    '',
+    `**Target:** ${targetUrl}`,
+    `**Run:** ${run.steps} steps, ${inputTokens + outputTokens} tokens.${STOP_NOTES[run.stopped]}`,
+    '',
+  ];
 
-  if (summary && summary.trim().length > 0) {
+  if (summary.trim().length > 0) {
     lines.push('## Summary', '', summary.trim(), '');
   }
 
@@ -150,6 +128,12 @@ function renderReport(
   } else {
     for (const finding of findings) {
       lines.push(`### [${finding.severity}] ${finding.title}`, '');
+      lines.push(
+        finding.verified
+          ? '**Verified:** reproduced from scratch in a fresh browser.'
+          : '**Not verified:** replaying the steps did not show it again.',
+        '',
+      );
       if (finding.steps.length > 0) {
         lines.push('**Steps to reproduce:**');
         finding.steps.forEach((step, i) => lines.push(`${i + 1}. ${step}`));

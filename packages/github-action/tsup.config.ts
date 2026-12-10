@@ -7,8 +7,12 @@ import { defineConfig } from 'tsup';
 export default defineConfig({
   entry: { index: 'src/index.ts' },
   format: ['esm'],
-  target: 'node20',
+  target: 'node24',
   platform: 'node',
+  // Some dependencies are CommonJS and call `require('net')`, which an ES module does not have.
+  banner: {
+    js: "import { createRequire } from 'node:module';\nconst require = createRequire(import.meta.url);",
+  },
   bundle: true,
   noExternal: [/.*/], // inline every dependency
   splitting: false, // one self-contained dist/index.js — simpler to commit + diff

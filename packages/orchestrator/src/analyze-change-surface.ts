@@ -37,6 +37,30 @@ export function parseNameStatus(output: string): DiffFile[] {
   return files;
 }
 
+/** The diff itself, one entry per file with its patch — what an agent reads to know the change. */
+export function readDiff(base: string, head: string, cwd: string = process.cwd()): DiffFile[] {
+  const git = (...args: string[]): string => {
+    try {
+      return execFileSync('git', ['diff', ...args, `${base}...${head}`, '--'], {
+        cwd,
+        encoding: 'utf8',
+        maxBuffer: 64 * 1024 * 1024,
+      });
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : String(cause);
+      throw new WardenError(
+        `Failed to read the diff ${base}...${head}: ${message}`,
+        'GIT_DIFF_FAILED',
+      );
+    }
+  };
+  const patches = git().split(/^(?=diff --git )/m);
+  return parseNameStatus(git('--name-status')).map((file) => {
+    const patch = patches.find((p) => p.split('\n', 1)[0]?.endsWith(` b/${file.path}`));
+    return { ...file, ...(patch && { patch }) };
+  });
+}
+
 export function analyzeChangeSurface(
   baseSha: string,
   headSha: string,

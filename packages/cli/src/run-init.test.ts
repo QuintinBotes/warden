@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { load as parseYaml } from 'js-yaml';
+import { CLI_RELEASE, CLI_REPOSITORY } from '@warden/core';
 import { fixtureExecution } from '@warden/core/testing';
 import { executionToCtrf } from '@warden/reporter';
 import { runInit } from './run-init';
@@ -13,12 +14,13 @@ interface WorkflowStep {
   uses?: string;
   run?: string;
   if?: string;
-  with?: Record<string, string>;
+  with?: Record<string, string> & { 'persist-credentials'?: boolean };
 }
 
 interface Workflow {
+  env?: Record<string, string>;
   permissions?: Record<string, string>;
-  jobs: Record<string, { steps: WorkflowStep[] }>;
+  jobs: Record<string, { permissions?: Record<string, string>; steps: WorkflowStep[] }>;
 }
 
 /** Every value of `--<flag> <value>` in a step's `run` script. */
@@ -65,7 +67,7 @@ describe('runInit', () => {
 
     expect(result.configPath).toBe(path.join(dir, 'warden.config.ts'));
     const config = await fs.readFile(result.configPath, 'utf-8');
-    // Import-free so a one-off `npx --package=@warden/cli -- warden init` run works before
+    // Import-free so a one-off `warden init` run works before
     // @warden/core is resolvable: no real top-level import statement (the JSDoc may mention
     // one as an example).
     expect(config).not.toMatch(/^import /m);
@@ -133,39 +135,32 @@ describe('runInit', () => {
     expect(installs.some((at) => at < selectiveAt && at > smokeAt)).toBe(true);
   });
 
-  // `npx warden …` does not resolve this CLI. The unscoped name `warden` on npm is an
-  // unrelated 2014 package that declares no `bin`, so a scaffolded workflow spelled that way
-  // downloads a stranger's tarball onto the user's runner and dies there with "could not
-  // determine executable to run" — a failure that names nothing they can act on.
-  it('scaffolds CLI steps that name @warden/cli, never the unscoped `warden` package', async () => {
-    const result = await runInit({ cwd: dir });
-    const files = await Promise.all([
-      fs.readFile(result.workflowPath, 'utf-8'),
-      fs.readFile(result.configPath, 'utf-8'),
-    ]);
+  // Whatever provides `warden` here runs with the repository's secrets. It has to come from a
+  // Warden release, and be in place before any of the pull request's own code has run.
+  it('builds Warden from a pinned release before any job runs code from the pull request', async () => {
+    const workflow = await scaffoldedWorkflow(dir);
 
-    const npxCalls = files.flatMap((text) => [...text.matchAll(/npx\s+[^\n`]*/g)].map((m) => m[0]));
-    expect(npxCalls.length, 'the scaffolded workflow runs the CLI at least once').toBeGreaterThan(
-      0,
-    );
-    for (const call of npxCalls) {
-      // A flag starts with a letter after its dashes, so the bare `--` separator does not
-      // match: `npx --yes --package=@warden/cli -- warden run` is the correct spelling.
-      // This holds for every npx call in the scaffold, Warden's or not.
-      expect(call).not.toMatch(/^npx\s+(?:--?[A-Za-z]\S*\s+)*warden\b/);
-    }
-
-    // The scaffold also runs `npx playwright install`, which is not Warden's CLI. Only the
-    // calls that invoke `warden` have to name the package it comes from.
-    const wardenCalls = npxCalls.filter((call) => /\bwarden\b/.test(call));
-    expect(
-      wardenCalls.length,
-      'the scaffolded workflow runs the CLI at least once',
-    ).toBeGreaterThan(0);
-    for (const call of wardenCalls) {
-      expect(call, `\`${call}\` does not name the package the binary comes from`).toContain(
-        '@warden/cli',
+    expect(workflow.env?.WARDEN_VERSION).toBe(CLI_RELEASE);
+    for (const [jobName, { steps }] of Object.entries(workflow.jobs)) {
+      const build = steps.findIndex((s) => s.run?.includes(`git clone`));
+      const first = steps.findIndex((s) => /^(npm|npx|warden)\b/.test(s.run ?? ''));
+      expect(steps[build]?.run, jobName).toContain(
+        `--branch "$WARDEN_VERSION" ${CLI_REPOSITORY} "$RUNNER_TEMP/warden"`,
       );
+      expect(build, jobName).toBeLessThan(first);
+      for (const step of steps) expect(step.run ?? '').not.toContain('@warden/cli -- ');
+    }
+  });
+
+  it('gives write access only to the job that runs none of the code from the pull request', async () => {
+    const workflow = await scaffoldedWorkflow(dir);
+
+    expect(workflow.permissions).toEqual({ contents: 'read' });
+    for (const [jobName, job] of Object.entries(workflow.jobs)) {
+      if (jobName !== 'qa-gate') expect(job.permissions, jobName).toBeUndefined();
+      for (const checkout of stepsUsing(job, 'actions/checkout')) {
+        expect(checkout.with?.['persist-credentials'], jobName).toBe(false);
+      }
     }
   });
 
@@ -248,8 +243,9 @@ describe('runInit', () => {
     it('grants the gate the permissions its PR comment and check run need', async () => {
       const workflow = await scaffoldedWorkflow(dir);
 
-      expect(workflow.permissions?.['pull-requests']).toBe('write');
-      expect(workflow.permissions?.['checks']).toBe('write');
+      const granted = workflow.jobs['qa-gate']!.permissions;
+      expect(granted?.['pull-requests']).toBe('write');
+      expect(granted?.['checks']).toBe('write');
     });
 
     it('refuses to pass a gate that downloaded no reports', async () => {

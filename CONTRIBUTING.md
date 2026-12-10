@@ -4,7 +4,7 @@ Thanks for helping build Warden. This guide covers how the monorepo is organized
 
 ## Prerequisites
 
-- Node.js 20+
+- Node.js 22.12+
 - pnpm 10+
 
 ```bash

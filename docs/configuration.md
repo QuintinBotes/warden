@@ -63,7 +63,7 @@ So Warden reports which of the two it was given, and never presents the defaults
   rather than quietly substituting defaults for it. A missing one is still fine — it just runs
   unconfigured, and says so.
 
-None of this blocks a merge on its own. `npx --yes --package=@warden/cli -- warden init` writes a config and ends it.
+None of this blocks a merge on its own. `warden init` writes a config and ends it.
 
 ## Full reference
 
@@ -87,10 +87,13 @@ environment belongs to whoever runs Warden and cannot be written by a pull reque
 set there overrides the config file and is taken at its word:
 
 ```yaml
-- run: npx --yes --package=@warden/cli -- warden agent --strategy exploratory --output report.json
+- run: warden agent --strategy exploratory --output report.json
   env:
     WARDEN_OLLAMA_BASE_URL: https://ollama.internal.example
 ```
+
+`vcs.baseUrl` follows the same rule for the same reason: it decides where your GitLab, Bitbucket or
+Azure DevOps token goes. For a self-managed server, set `WARDEN_VCS_BASE_URL` in the environment.
 
 ### `browser` — how the app is driven
 

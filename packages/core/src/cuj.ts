@@ -28,7 +28,7 @@ export const CujThresholdsSchema = z
     requireA11y: z.boolean().default(false),
     maxVisualDiffRatio: z.number().optional(),
   })
-  .default({});
+  .prefault({});
 export type CujThresholds = z.infer<typeof CujThresholdsSchema>;
 
 /** One ordered step in a journey, linked to the tests/requirements that exercise it. */

@@ -23,6 +23,13 @@ export interface ExploratoryFinding {
   actual: string;
   screenshotPath?: string;
   requirementIds?: string[];
+  /**
+   * True when Warden replayed the recorded steps in a fresh browser, with no model involved, and
+   * saw the symptom again. A finding without it is the model's word alone.
+   */
+  verified?: boolean;
+  /** Playwright test that fails while the bug exists. */
+  reproSpec?: string;
 }
 
 export interface GeneratedFile {
@@ -56,6 +63,8 @@ export interface AgentInput {
   config: WardenConfig;
   /** Run-scoped seeded data the exploratory/generative strategies should reference. */
   fixtures?: FixtureCatalog;
+  /** Where the strategy may write screenshots. */
+  artifactsDir?: string;
   /** When set, the exploratory strategy treats this journey as its mission brief. */
   cuj?: Cuj;
 }
@@ -65,6 +74,12 @@ export interface AgentOutput {
   generatedFiles?: GeneratedFile[];
   diagnosis?: HealerDiagnosis;
   markdownReport: string;
+  /** What an agent that acts actually did, so a report can say what "found nothing" covered. */
+  run?: {
+    steps: number;
+    stopped: 'done' | 'max_steps' | 'max_tokens' | 'timeout';
+    usage: { inputTokens: number; outputTokens: number };
+  };
   /**
    * `LLMProvider.name` of the provider that produced this output — `"anthropic"`, `"openai"`,
    * `"gemini"`, `"ollama"`, or `"stub"` for a `--stub-provider` run that called no model.

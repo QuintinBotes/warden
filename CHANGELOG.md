@@ -6,8 +6,43 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Security
+
+- **Tests run without Warden's credentials.** `warden run` no longer passes model keys or VCS tokens
+  to the pull request's code. `WARDEN_PASS_ENV` names any your suite does need.
+- **The Action and the scaffolded workflow no longer run Warden through `npx`.** They build a pinned
+  release outside the checkout (#32).
+- **The scaffolded workflow gives write access only to the gate job.** If you use an earlier one,
+  run `warden init` again or copy its `permissions` blocks.
+- **`vcs.baseUrl` in a config file must be a loopback address.** Set `WARDEN_VCS_BASE_URL` for a
+  self-managed server. **Breaking** for self-managed GitLab, Bitbucket and Azure DevOps.
+- **The Action refuses `pull_request_target`.**
+- **The self-hosted stack has no default Grafana password**, and its dashboards listen on
+  `127.0.0.1` only. The GitHub App image no longer contains local secrets or runs as root.
+- Dependencies with known vulnerabilities are updated (#35).
+
+### Changed
+
+- **Node 22.12 or newer is required**; Node 20 is end of life (#34).
+- **The exploratory agent explores.** The model now drives the browser itself, reads the page after
+  every action, and gets the diff (`warden agent --base --head`). It can only report a symptom that
+  is on the page at that moment, and Warden replays its steps in a clean browser before calling the
+  bug verified. `ai.limits` caps the steps, tokens and time. The strategy needs a provider that
+  implements `startChat`; all four built-in ones do (#23).
+- **Test identity includes the suite**, so same-named tests in different `describe` blocks or
+  Playwright projects keep separate histories. Flake history recorded under the old ids starts over.
+
 ### Fixed
 
+- **The GitHub Action starts.** Its bundle crashed on import, so no released version of it ran.
+- **The merge gate no longer reads greener than Playwright.** A failure in any Playwright project
+  now counts, where only the last project's result did. A spec that fails to import or a
+  `globalSetup` that throws blocks instead of warning. `test.fail()` and Playwright's own retries
+  are read the way Playwright reads them, and a test that needed a retry is reported as flaky
+  (#18, #19, #20).
+- **`warden run` survives a project that prints to stdout.** Playwright's report is read from a
+  file (#21).
+- **A refused or cut-off model answer is an error**, where it read as "no bugs found" (#25).
 - **`warden run` exits `1` when the gate blocks.** The command computed a gate decision and threw
   it away: Playwright's non-zero exit is discarded on purpose (the JSON report is needed from a red
   run too), and nothing downstream looked at the decision, so `warden run` exited `0` whether the

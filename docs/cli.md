@@ -4,15 +4,13 @@ The `warden` binary composes the whole platform for local runs and CI steps.
 
 ## Installing
 
-**`@warden/cli` is not published to npm yet.** `npm install @warden/cli` returns a 404, and
-so does any `npx` form of it. Until the first release, build it from source — that is what
-this repository's own QA workflow does:
+Warden is not on npm. Build it from source, which needs Node 22.12 or newer:
 
 ```bash
 git clone https://github.com/QuintinBotes/warden.git
 cd warden
-pnpm install --frozen-lockfile
-pnpm -w build
+npx --yes pnpm@10.14.0 --filter "@warden/cli..." install --frozen-lockfile
+npx --yes pnpm@10.14.0 --filter "@warden/cli..." build
 ```
 
 That leaves an executable at `packages/cli/dist/bin/warden.js`. Run it from any repository:
@@ -28,20 +26,13 @@ alias warden="node /path/to/warden/packages/cli/dist/bin/warden.js"
 warden --version
 ```
 
-Once `@warden/cli` is published, the one-off form will be:
-
-```bash
-npx --yes --package=@warden/cli -- warden <command>
-```
-
-Name the package. **Do not run `npx warden`**: on npm the unscoped name `warden` belongs to an
-unrelated package from 2014 that declares no executable, so npx downloads a stranger's tarball
-and then fails with "could not determine executable to run".
+**Do not run `npx warden` or install `@warden/cli` from npm.** Neither is this project: `warden`
+is an unrelated package from 2014, and `@warden/cli` does not exist, so anyone could claim it.
 
 All commands read `warden.config.ts` from the current directory (see [Configuration](configuration.md)). The file is **parsed as data, never executed** — it comes from the repository under test, and `warden agent` runs with your API key in its environment. A config that needs computed values requires `WARDEN_TRUST_CONFIG=1`, which is only safe on a checkout you vouch for.
 
-The examples below spell the command as `warden <subcommand>` — substitute whichever of the two
-invocations above you are using.
+The examples below spell the command as `warden <subcommand>` — substitute the `node`
+invocation above if you have not set the alias.
 
 ## `warden analyze`
 
@@ -78,7 +69,7 @@ configured=true
 > ```yaml
 > - env:
 >     TEST_TAGS: ${{ needs.analyze.outputs.test_tags }}
->   run: npx --yes --package=@warden/cli -- warden run --grep "$TEST_TAGS"    # not: --grep "${{ … }}"
+>   run: warden run --grep "$TEST_TAGS"    # not: --grep "${{ … }}"
 > ```
 >
 > The workflow `warden init` scaffolds already does this.

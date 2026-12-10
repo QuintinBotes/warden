@@ -9,7 +9,7 @@ The full Warden stack — dashboard + metrics — runs from one compose file usi
 pnpm --filter dashboard build
 
 # 2. Bring up the stack
-docker compose -f deploy/docker-compose.yml up -d
+GRAFANA_PASSWORD=<choose one> docker compose -f deploy/docker-compose.yml up -d
 ```
 
 | Service | URL | Purpose |
@@ -31,11 +31,7 @@ docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
 
 Register a GitHub App first (Contents R/W, Pull requests W, Checks W; subscribe to *Pull request*; webhook URL `https://<host>:3002/api/github/webhooks`) and put its App ID, private key, webhook secret, and an `ANTHROPIC_API_KEY` in `deploy/.env`. `deploy/.env` is gitignored — never commit it.
 
-Set a Grafana password:
-
-```bash
-GRAFANA_PASSWORD=change-me docker compose -f deploy/docker-compose.yml up -d
-```
+`GRAFANA_PASSWORD` is required; there is no default. Put it in `deploy/.env` to set it once.
 
 ## Wiring CI to the stack
 
@@ -54,4 +50,4 @@ export default {
 
 - The dashboard is a static export served by nginx. Rebuild (`pnpm --filter dashboard build`) to refresh it; in production, wire the snapshot step to your real execution store.
 - Prometheus and Grafana configs live in [`packages/observability/monitoring/`](../packages/observability/monitoring/) and are mounted read-only.
-- Nothing here needs inbound internet access; the stack is self-contained.
+- Only the webhook server listens on the network. The rest listens on `127.0.0.1`, because none of it but Grafana has a login: put a reverse proxy that asks for one in front before exposing it.

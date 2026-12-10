@@ -2,6 +2,7 @@ import { GoogleGenerativeAI } from '@google/generative-ai';
 import {
   ProviderError,
   type GenerateOptions,
+  type LLMChat,
   type LLMProvider,
   type Tool,
   type ToolCallResult,
@@ -107,6 +108,55 @@ export class GeminiProvider implements LLMProvider {
       text: text.length > 0 ? text : undefined,
       toolCalls: extractToolCalls(response),
       raw: response,
+    };
+  }
+
+  startChat(tools: Tool[], options?: GenerateOptions): LLMChat {
+    const { contents: _first, ...base } = this.baseArgs('', options);
+    const contents: Record<string, unknown>[] = [];
+    return {
+      send: async (input) => {
+        contents.push({
+          role: 'user',
+          parts:
+            typeof input === 'string'
+              ? [{ text: input }]
+              : input.map((r) => ({
+                  functionResponse: {
+                    name: r.name,
+                    response: r.isError ? { error: r.content } : { result: r.content },
+                  },
+                })),
+        });
+        const response = (await this.call({
+          ...base,
+          contents,
+          tools: mapToGeminiTools(tools),
+        })) as {
+          candidates?: { content?: Record<string, unknown>; finishReason?: string }[];
+          usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+        };
+        const candidate = response.candidates?.[0];
+        if (candidate?.content) contents.push(candidate.content);
+        const toolCalls = extractToolCalls(response).map((call, i) => ({ id: String(i), ...call }));
+        const reason = candidate?.finishReason;
+        return {
+          text: extractText(response),
+          toolCalls,
+          stop:
+            reason === 'MAX_TOKENS'
+              ? 'truncated'
+              : !candidate || reason === 'SAFETY' || reason === 'PROHIBITED_CONTENT'
+                ? 'refused'
+                : toolCalls.length > 0
+                  ? 'tools'
+                  : 'done',
+          usage: {
+            inputTokens: response.usageMetadata?.promptTokenCount ?? 0,
+            outputTokens: response.usageMetadata?.candidatesTokenCount ?? 0,
+          },
+        };
+      },
     };
   }
 

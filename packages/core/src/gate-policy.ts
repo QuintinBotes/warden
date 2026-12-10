@@ -33,7 +33,7 @@ export const GatesSchema = z
     /** Quarantine a flaky test after this many non-deterministic runs. */
     flakeQuarantineAfterRuns: z.number().default(3),
   })
-  .default({});
+  .prefault({});
 
 /** The `gates` block of `WardenConfig` — the policy {@link evaluateGate} reads. */
 export type GatePolicy = z.infer<typeof GatesSchema>;
