@@ -6,6 +6,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.2] — 2026-12-10 · "Locked Down"
+
+The merge gate is now as strict as Playwright, the exploratory agent explores, and the GitHub Action
+works. A pull request's tests run without Warden's credentials.
+
 ### Security
 
 - **Tests run without Warden's credentials.** `warden run` no longer passes model keys or VCS tokens
@@ -20,6 +25,24 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **The self-hosted stack has no default Grafana password**, and its dashboards listen on
   `127.0.0.1` only. The GitHub App image no longer contains local secrets or runs as root.
 - Dependencies with known vulnerabilities are updated (#35).
+- **`warden.config.*` is parsed as data and never executed.** `loadConfig` handed the file to
+  c12/jiti, which transpiles and runs it. On CI that file is the *pull request's* copy and the
+  reader is `warden agent`, holding `ANTHROPIC_API_KEY` — so a three-line `warden.config.ts` in a
+  PR ran arbitrary code inside a job with the key, before any agent work started. The loader now
+  reads the exported literal (objects, arrays, strings, numbers, `true`/`false`/`null`, comments,
+  trailing commas, `as const`/`satisfies`, an optional `defineConfig(…)` wrapper) and refuses
+  calls, variable references, template substitutions, spreads, computed keys and any statement
+  outside the default export, naming file, line and column. `.ts`, `.mts`, `.cts`, `.js`, `.mjs`,
+  `.cjs`, `.json` resolve in that order and `warden.config.local.*` deep-merges on top.
+  `WARDEN_TRUST_CONFIG=1` restores the evaluate-with-c12 behaviour for a checkout you vouch for;
+  `warden init` and the GitHub Action never set it.
+- **A config file can no longer redirect model prompts off the machine.** `ai.ollama.baseUrl` was
+  a bare `z.string()`, and `ai.fallbackProvider: 'ollama'` is the documented keyless fallback — so
+  one line in a PR's config sent every prompt (diff summary, seeded fixture values, live page
+  text) to an attacker's endpoint. It is now validated as an `http(s)` URL, and a config file read
+  from the repository under test may only name a loopback host. Set `WARDEN_OLLAMA_BASE_URL` in
+  the environment — which a pull request cannot write — to point Warden at a remote Ollama. The
+  GitHub App's `warden.config.json` reader enforces the same rule.
 
 ### Changed
 
@@ -31,10 +54,46 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   implements `startChat`; all four built-in ones do (#23).
 - **Test identity includes the suite**, so same-named tests in different `describe` blocks or
   Playwright projects keep separate histories. Flake history recorded under the old ids starts over.
+- `RunReportDeps.octokit` (`@warden/cli`) now requires the `checks` half of the octokit shape
+  (`OctokitIssuesClient & OctokitChecksClient`) because the check run is part of what
+  `report aggregate` posts. `createFetchOctokit` already returned both.
+- **`warden init` marks the tier steps `continue-on-error: true`.** Now that a blocking tier exits
+  non-zero, an unmarked tier job would skip the jobs leading to the gate, and the PR would go red
+  with no verdict comment on it. The aggregate step is deliberately left unmarked: it is the merge
+  verdict, and its exit code is what turns the check red.
+- **The `warden` Commander program moved to `packages/cli/src/program.ts`** as `buildProgram()`;
+  `bin/warden.ts` is now only version resolution plus `parseAsync`. Nothing about the CLI's
+  interface changed — the wiring simply had to be reachable from a test, because the exit code is
+  wiring and no command function returns it. That is the hole this defect fell through.
+- **`gates.blockOnPassRateBelowPercent` now defaults to `100`, not `90`.** No shipped behaviour
+  changes: 100% is the policy Warden has always enforced, because the code holding the `90` was
+  never called. Now that the number is live, it had to be corrected to the one being applied —
+  a default of `90` would have silently loosened every repo's gate to tolerate one failure in
+  ten. `warden init` and the documented example scaffold `100` for the same reason.
+- **A tolerated failure `WARN`s instead of vanishing.** Where a lowered pass-rate floor now lets a
+  run through, the decision still names what failed (`1 test(s) failed, within the configured
+  gate`). A loosened gate means "do not block on this", never "there was nothing to report".
+- **The pass rate is computed over executed tests** (`PASS + FAIL + FLAKY`). Skipped and blocked
+  tests produced no verdict and are excluded from both halves, so an unrelated `test.skip` cannot
+  push a run under the floor; a `FLAKY` result passed after a retry, so it counts towards the rate
+  and raises its own `WARN` rather than being scored as a failure.
+- `ReportContext` gained an optional `gate?: GateDecision`. A custom `Reporter` should publish
+  `ctx.gate` (via the new exported `resolveGateDecision(execution, ctx)`, which falls back to
+  `computeGateDecision(execution)` when the caller supplied none) rather than calling
+  `computeGateDecision` directly — that function sees test results only and cannot know about the
+  other tiers. Existing reporters keep compiling and behave as before when no gate is supplied.
+- **Inline `plugins: [...]` objects need the plugin registry or `WARDEN_TRUST_CONFIG=1`.** A
+  plugin is an object with functions on it, which a config read as data cannot express. Use
+  `pluginRegistry` (manifest-based discovery) instead; `defineConfig` called programmatically is
+  unaffected.
+- **A computed config value now fails loudly instead of working.** `pushgatewayUrl:
+  process.env.…` and friends are refused with a `ConfigError` naming the line, rather than being
+  silently evaluated. Move the value into the config as a literal, or opt in with
+  `WARDEN_TRUST_CONFIG=1`.
 
 ### Fixed
 
-- **The GitHub Action starts.** Its bundle crashed on import, so no released version of it ran.
+- **The GitHub Action starts.** Its bundle has crashed on import since 0.3.0.
 - **The merge gate no longer reads greener than Playwright.** A failure in any Playwright project
   now counts, where only the last project's result did. A spec that fails to import or a
   `globalSetup` that throws blocks instead of warning. `test.fail()` and Playwright's own retries
@@ -390,27 +449,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   understate the test count — but now as a `WardenError` naming the file and the failing
   fields, never a raw `ZodError` dump.
 - **Every documented command named a package that belongs to someone else.** The docs, the
-  workflow `warden init` scaffolds, and the GitHub Action all invoked the CLI as
-  `npx warden …`. On npm the unscoped name `warden` is an unrelated package published in 2014
-  ("A wrapper for Panopticon") which declares no `bin`, so following the first step of Getting
-  Started downloaded a stranger's tarball and then failed with "could not determine executable
-  to run" — a third-party download in Warden's name, and an error that named nothing the reader
-  could act on.
-  - Every generated invocation now names the package it wants:
-    `npx --yes --package=@warden/cli -- warden <command>`. `--yes` because a runner has no TTY
-    for npx's prompt, `--` because npx otherwise claims `--base`/`--grep` as its own flags. The
-    spelling lives in one place, `@warden/core`'s `cli-invocation.ts`, so the Action and the
-    scaffolded workflow cannot drift apart.
-  - The docs no longer claim `@warden/cli` is installable. It is not published; `npm install
-    @warden/cli` and every `npx` form of it return 404. `docs/cli.md` now has an **Installing**
-    section giving the route that does work today — build from source and run
-    `packages/cli/dist/bin/warden.js` — and Getting Started starts there. What the invocation
-    will be once the package ships is written down as exactly that.
-  - The workflow `warden init` writes carries the same statement in a comment at the top, so a
-    user who commits it learns why the step 404s from the file itself.
-  - Guards: `documented-invocation.test.ts` fails if any fenced command in any Markdown file in
-    the repository hands npx the bare name again, and the Action's and scaffolder's tests assert
-    the argv names `@warden/cli`.
+  workflow `warden init` scaffolds, and the GitHub Action all ran `npx warden …`. On npm that name
+  is an unrelated package from 2014. The docs now build Warden from source, and a test fails if any
+  Markdown file tells a reader to run the npm package again.
 
 ### Added
 
@@ -439,66 +480,6 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   over the project's own copy; a path that does not exist is an error, never a silent fallback.
 - **`warden init --force`** — replace existing files without asking, for the case where you do want
   the templates back.
-
-### Changed
-
-- `RunReportDeps.octokit` (`@warden/cli`) now requires the `checks` half of the octokit shape
-  (`OctokitIssuesClient & OctokitChecksClient`) because the check run is part of what
-  `report aggregate` posts. `createFetchOctokit` already returned both.
-- **`warden init` marks the tier steps `continue-on-error: true`.** Now that a blocking tier exits
-  non-zero, an unmarked tier job would skip the jobs leading to the gate, and the PR would go red
-  with no verdict comment on it. The aggregate step is deliberately left unmarked: it is the merge
-  verdict, and its exit code is what turns the check red.
-- **The `warden` Commander program moved to `packages/cli/src/program.ts`** as `buildProgram()`;
-  `bin/warden.ts` is now only version resolution plus `parseAsync`. Nothing about the CLI's
-  interface changed — the wiring simply had to be reachable from a test, because the exit code is
-  wiring and no command function returns it. That is the hole this defect fell through.
-- **`gates.blockOnPassRateBelowPercent` now defaults to `100`, not `90`.** No shipped behaviour
-  changes: 100% is the policy Warden has always enforced, because the code holding the `90` was
-  never called. Now that the number is live, it had to be corrected to the one being applied —
-  a default of `90` would have silently loosened every repo's gate to tolerate one failure in
-  ten. `warden init` and the documented example scaffold `100` for the same reason.
-- **A tolerated failure `WARN`s instead of vanishing.** Where a lowered pass-rate floor now lets a
-  run through, the decision still names what failed (`1 test(s) failed, within the configured
-  gate`). A loosened gate means "do not block on this", never "there was nothing to report".
-- **The pass rate is computed over executed tests** (`PASS + FAIL + FLAKY`). Skipped and blocked
-  tests produced no verdict and are excluded from both halves, so an unrelated `test.skip` cannot
-  push a run under the floor; a `FLAKY` result passed after a retry, so it counts towards the rate
-  and raises its own `WARN` rather than being scored as a failure.
-- `ReportContext` gained an optional `gate?: GateDecision`. A custom `Reporter` should publish
-  `ctx.gate` (via the new exported `resolveGateDecision(execution, ctx)`, which falls back to
-  `computeGateDecision(execution)` when the caller supplied none) rather than calling
-  `computeGateDecision` directly — that function sees test results only and cannot know about the
-  other tiers. Existing reporters keep compiling and behave as before when no gate is supplied.
-- **Inline `plugins: [...]` objects need the plugin registry or `WARDEN_TRUST_CONFIG=1`.** A
-  plugin is an object with functions on it, which a config read as data cannot express. Use
-  `pluginRegistry` (manifest-based discovery) instead; `defineConfig` called programmatically is
-  unaffected.
-- **A computed config value now fails loudly instead of working.** `pushgatewayUrl:
-  process.env.…` and friends are refused with a `ConfigError` naming the line, rather than being
-  silently evaluated. Move the value into the config as a literal, or opt in with
-  `WARDEN_TRUST_CONFIG=1`.
-
-### Security
-
-- **`warden.config.*` is parsed as data and never executed.** `loadConfig` handed the file to
-  c12/jiti, which transpiles and runs it. On CI that file is the *pull request's* copy and the
-  reader is `warden agent`, holding `ANTHROPIC_API_KEY` — so a three-line `warden.config.ts` in a
-  PR ran arbitrary code inside a job with the key, before any agent work started. The loader now
-  reads the exported literal (objects, arrays, strings, numbers, `true`/`false`/`null`, comments,
-  trailing commas, `as const`/`satisfies`, an optional `defineConfig(…)` wrapper) and refuses
-  calls, variable references, template substitutions, spreads, computed keys and any statement
-  outside the default export, naming file, line and column. `.ts`, `.mts`, `.cts`, `.js`, `.mjs`,
-  `.cjs`, `.json` resolve in that order and `warden.config.local.*` deep-merges on top.
-  `WARDEN_TRUST_CONFIG=1` restores the evaluate-with-c12 behaviour for a checkout you vouch for;
-  `warden init` and the GitHub Action never set it.
-- **A config file can no longer redirect model prompts off the machine.** `ai.ollama.baseUrl` was
-  a bare `z.string()`, and `ai.fallbackProvider: 'ollama'` is the documented keyless fallback — so
-  one line in a PR's config sent every prompt (diff summary, seeded fixture values, live page
-  text) to an attacker's endpoint. It is now validated as an `http(s)` URL, and a config file read
-  from the repository under test may only name a loopback host. Set `WARDEN_OLLAMA_BASE_URL` in
-  the environment — which a pull request cannot write — to point Warden at a remote Ollama. The
-  GitHub App's `warden.config.json` reader enforces the same rule.
 
 ## [0.4.1] — 2026-07-11 · "Fail Closed"
 
@@ -689,6 +670,7 @@ quarantine; a merge-gate verdict; the Sentinel dashboard; Prometheus/Grafana obs
 Jira / GitHub Projects requirement sync; a session recorder and learning studio; and the cross-repo
 coverage-sync GitHub App.
 
+[0.4.2]: https://github.com/QuintinBotes/warden/releases/tag/v0.4.2
 [0.4.1]: https://github.com/QuintinBotes/warden/releases/tag/v0.4.1
 [0.4.0]: https://github.com/QuintinBotes/warden/releases/tag/v0.4.0
 [0.3.0]: https://github.com/QuintinBotes/warden/releases/tag/v0.3.0

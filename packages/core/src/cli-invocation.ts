@@ -16,10 +16,7 @@ export const CLI_BIN = 'warden';
 /** The built CLI, from the root of a Warden checkout. */
 export const CLI_ENTRY = 'packages/cli/dist/bin/warden.js';
 
-/**
- * Where the source comes from, and the release a scaffolded workflow pins. v0.4.1 and older lack
- * flags the scaffold uses, so this names the next release.
- */
+/** Where the source comes from, and the release a scaffolded workflow pins: this one. */
 export const CLI_REPOSITORY = 'https://github.com/QuintinBotes/warden.git';
 export const CLI_RELEASE = 'v0.4.2';
 

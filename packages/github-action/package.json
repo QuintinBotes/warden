@@ -1,6 +1,6 @@
 {
   "name": "warden-action",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Warden GitHub Action \u2014 tiered AI QA on every PR",
   "license": "MIT",
   "type": "module",
