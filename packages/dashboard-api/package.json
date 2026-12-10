@@ -1,6 +1,6 @@
 {
   "name": "@warden/dashboard-api",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Warden dashboard data API — DashboardDataApi over the SQLite store and metrics",
   "license": "MIT",
   "type": "module",
