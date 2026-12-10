@@ -34,6 +34,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **The GitHub Action starts.** Its bundle crashed on import, so no released version of it ran.
 - **The merge gate no longer reads greener than Playwright.** A failure in any Playwright project
   now counts, where only the last project's result did. A spec that fails to import or a
   `globalSetup` that throws blocks instead of warning. `test.fail()` and Playwright's own retries
