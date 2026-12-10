@@ -76,47 +76,14 @@ To keep trends, coverage history, and the requirements dashboard, run the self-h
 | Prometheus | `prom/prometheus` | 9090 | Stores time-series metrics |
 | Grafana | `grafana/grafana` | 3000 | Pre-provisioned QA dashboards |
 
-### `docker-compose.yml`
-
-```yaml
-services:
-  dashboard:
-    image: warden/dashboard:latest
-    ports: ['3001:3001']
-    environment:
-      - WARDEN_DB=/data/warden.sqlite
-      - PROMETHEUS_URL=http://prometheus:9090
-    volumes:
-      - warden-data:/data
-
-  pushgateway:
-    image: prom/pushgateway:latest
-    ports: ['9091:9091']
-
-  prometheus:
-    image: prom/prometheus:latest
-    volumes:
-      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml
-    ports: ['9090:9090']
-
-  grafana:
-    image: grafana/grafana:latest
-    ports: ['3000:3000']
-    environment:
-      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD:-admin}
-    volumes:
-      - ./monitoring/dashboards:/var/lib/grafana/dashboards
-      - ./monitoring/provisioning:/etc/grafana/provisioning
-
-volumes:
-  warden-data:
-```
-
-Bring it up:
+[`deploy/docker-compose.yml`](../deploy/docker-compose.yml) defines it. Bring it up:
 
 ```bash
-docker compose -f deploy/docker-compose.yml up -d
+GRAFANA_PASSWORD=<choose one> docker compose -f deploy/docker-compose.yml up -d
 ```
+
+Everything but the webhook server listens on `127.0.0.1` only. Put a reverse proxy that asks for a
+login in front before you expose it.
 
 ### Wiring CI to the stack
 

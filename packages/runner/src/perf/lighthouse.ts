@@ -8,6 +8,7 @@ import {
   type CTRFReport,
   type CTRFTest,
   type GateDecision,
+  withoutSecrets,
 } from '@warden/core';
 
 /**
@@ -223,7 +224,7 @@ function runLighthouseCli(route: string, outputPath: string, chromeFlags: string
   ];
 
   return new Promise<void>((resolve, reject) => {
-    const child = spawn('lighthouse', args);
+    const child = spawn('lighthouse', args, { env: withoutSecrets(process.env) });
     let stderr = '';
     child.stderr.on('data', (chunk: Buffer) => {
       stderr += chunk.toString();

@@ -74,7 +74,7 @@ function fakeCore(inputs: Record<string, string>): FakeCore {
 }
 
 interface FakeExecState {
-  calls: { command: string; args: string[] }[];
+  calls: { command: string; args: string[]; env: NodeJS.ProcessEnv }[];
   exec: ExecFn;
 }
 
@@ -84,9 +84,9 @@ function fakeExec(
   runFull = 'false',
   configured?: string,
 ): FakeExecState {
-  const calls: { command: string; args: string[] }[] = [];
-  const exec: ExecFn = (command, args) => {
-    calls.push({ command, args });
+  const calls: FakeExecState['calls'] = [];
+  const exec: ExecFn = (command, args, options) => {
+    calls.push({ command, args, env: options?.env ?? {} });
     if (args.includes('analyze')) {
       // `configured` omitted reproduces a CLI old enough not to emit the line at all.
       const provenance = configured === undefined ? '' : `configured=${configured}\n`;
@@ -219,16 +219,7 @@ describe('run', () => {
     expect(core.failed.length).toBeGreaterThan(0);
 
     // Tier orchestration: analyze -> smoke run -> selective run -> agent -> aggregate
-    const subcommands = calls.map((c) =>
-      c.args
-        .filter((a) => !a.startsWith('-'))
-        .slice(0, 2)
-        .join(' '),
-    );
-    expect(subcommands[0]).toBe('warden analyze');
-    expect(subcommands.filter((s) => s.startsWith('warden run')).length).toBe(2);
-    expect(subcommands.some((s) => s === 'warden agent')).toBe(true);
-    expect(subcommands[subcommands.length - 1]).toBe('warden report');
+    expect(calls.map((c) => c.args[0])).toEqual(['analyze', 'run', 'run', 'agent', 'report']);
     expect(result.ranAgent).toBe(true);
     expect(result.commentPosted).toBe(true);
     expect(result.checkRunCreated).toBe(true);
@@ -236,6 +227,48 @@ describe('run', () => {
     // The selective tier greps the changed tags (run_full_suite=false)
     const runCall = calls.find((c) => c.args.includes('run') && c.args.includes('@apps/checkout'));
     expect(runCall).toBeDefined();
+  });
+
+  it('gives each step only the credentials it uses, and the test tiers none', async () => {
+    const { calls, exec } = fakeExec(BLOCK_REPORT, '7', 'false');
+    await run({
+      core,
+      octokit: octo.octokit,
+      exec,
+      env: {
+        GITHUB_REPOSITORY: 'acme/shop',
+        ANTHROPIC_API_KEY: 'sk-env',
+        'INPUT_ANTHROPIC-API-KEY': 'sk-test',
+        GITHUB_TOKEN: 'ghs-token',
+      },
+      eventPath: '/event.json',
+      fs: fakeFs(PR_EVENT),
+    });
+
+    const secrets = ['ANTHROPIC_API_KEY', 'INPUT_ANTHROPIC-API-KEY', 'GITHUB_TOKEN'];
+    const held = calls.map((c) => [c.args[0], secrets.filter((name) => c.env[name])]);
+    expect(held).toEqual([
+      ['analyze', []],
+      ['run', []],
+      ['run', []],
+      ['agent', ['ANTHROPIC_API_KEY']],
+      ['report', ['GITHUB_TOKEN']],
+    ]);
+  });
+
+  it("refuses pull_request_target, which would give a fork's code the repository's secrets", async () => {
+    const { calls, exec } = fakeExec(BLOCK_REPORT);
+    await expect(
+      run({
+        core,
+        octokit: octo.octokit,
+        exec,
+        env: { GITHUB_REPOSITORY: 'acme/shop', GITHUB_EVENT_NAME: 'pull_request_target' },
+        eventPath: '/event.json',
+        fs: fakeFs(PR_EVENT),
+      }),
+    ).rejects.toThrow(/pull_request_target/);
+    expect(calls).toEqual([]);
   });
 
   it('never posts a silently confident green for a repository with no warden.config', async () => {

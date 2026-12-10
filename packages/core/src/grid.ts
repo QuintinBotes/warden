@@ -122,12 +122,12 @@ export const GridConfigSchema = z
         /** Real-device models on cloud grids, e.g. ['iPhone 15']. */
         devices: z.array(z.string()).default([]),
       })
-      .default({}),
+      .prefault({}),
     /** Provider build/project name stamp (cloud only). */
     project: z.string().optional(),
     /** Provider region hint (cloud only). */
     region: z.string().optional(),
   })
-  .default({});
+  .prefault({});
 
 export type GridConfig = z.infer<typeof GridConfigSchema>;

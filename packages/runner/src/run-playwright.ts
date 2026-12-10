@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { BrowserError, type CTRFReport } from '@warden/core';
+import { BrowserError, withoutSecrets, type CTRFReport } from '@warden/core';
 import { playwrightJsonToCtrf } from './playwright-ctrf';
 import { resolvePlaywrightCli } from './playwright-cli';
 
@@ -54,7 +54,7 @@ async function shellPlaywright(opts: RunPlaywrightOptions): Promise<CTRFReport> 
     // stdout with the report and makes it unparseable. Older Playwrights read only the _NAME.
     const jsonPath = path.join(tmp, 'report.json');
     const env = {
-      ...process.env,
+      ...withoutSecrets(process.env),
       ...(opts.connectUrl && { PLAYWRIGHT_CONNECT_WS_ENDPOINT: opts.connectUrl }),
       ...opts.env,
       PLAYWRIGHT_JSON_OUTPUT_FILE: jsonPath,

@@ -5,17 +5,12 @@
  *
  * The CLI (`@warden/cli`, WS-20) is a sibling work-stream; the action never
  * imports it — it composes it as a subprocess, exactly as CI would. Only the
- * *name* is shared, from `@warden/core`: the package spec has to be the scoped
- * one, because the unscoped `warden` on npm is a stranger's package and npx would
- * happily download and run it instead.
+ * name is shared, from `@warden/core`; `defaultExec` decides which file it runs.
  */
-import { CLI_LAUNCHER, cliLauncherArgs } from '@warden/core';
+import { CLI_BIN } from '@warden/core';
 import { parseAggregateReport, parseGithubOutput } from './parse.js';
 import type { AggregateReport } from './parse.js';
 import type { ExecFn, ExecOptions, ExecResult } from './types.js';
-
-/** The launcher used for every CLI call (`npx --yes --package=@warden/cli -- warden …`). */
-export { CLI_LAUNCHER };
 
 /**
  * The line every gate-bearing `warden` command ends on. `--json` moves it to stderr, so both
@@ -67,11 +62,7 @@ export async function analyze(
   opts: { baseSha: string; headSha: string } & ExecOptions,
 ): Promise<Record<string, string>> {
   const { baseSha, headSha, ...execOpts } = opts;
-  const res = await exec(
-    CLI_LAUNCHER,
-    cliLauncherArgs(['analyze', '--base', baseSha, '--head', headSha]),
-    execOpts,
-  );
+  const res = await exec(CLI_BIN, ['analyze', '--base', baseSha, '--head', headSha], execOpts);
   return parseGithubOutput(res.stdout);
 }
 
@@ -109,12 +100,7 @@ export async function runTier(
   // A tier whose tests failed exits 1. The CTRF it wrote is what the aggregate step gates on,
   // so that is a finished tier, not a failed one — `execGate` keeps it from being reported as
   // a crash while still rethrowing a tier that really did crash.
-  await execGate(
-    exec,
-    CLI_LAUNCHER,
-    cliLauncherArgs(['run', '--grep', grep, '--output', output, ...extra]),
-    execOpts,
-  );
+  await execGate(exec, CLI_BIN, ['run', '--grep', grep, '--output', output, ...extra], execOpts);
 }
 
 /** `warden agent --strategy <s> --url <u> …` → runs an AI strategy, writes a report. */
@@ -147,7 +133,7 @@ export async function runAgent(
   ];
   if (baseSha && headSha) cliArgs.push('--base', baseSha, '--head', headSha);
   if (model) cliArgs.push('--model', model);
-  await exec(CLI_LAUNCHER, cliLauncherArgs(cliArgs), execOpts);
+  await exec(CLI_BIN, cliArgs, execOpts);
 }
 
 /**
@@ -169,16 +155,8 @@ export async function aggregate(
   // evaluated", which is a different (and untrue) thing to tell a reviewer.
   const res = await execGate(
     exec,
-    CLI_LAUNCHER,
-    cliLauncherArgs([
-      'report',
-      'aggregate',
-      '--reports',
-      reportsDir,
-      '--pr',
-      String(prNumber),
-      '--json',
-    ]),
+    CLI_BIN,
+    ['report', 'aggregate', '--reports', reportsDir, '--pr', String(prNumber), '--json'],
     execOpts,
   );
   return parseAggregateReport(res.stdout);

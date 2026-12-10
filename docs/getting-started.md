@@ -6,19 +6,17 @@ The goal: a developer with no QA background opens a pull request and sees their 
 
 - A GitHub repository with a web app or API that can start in CI.
 - An [Anthropic API key](https://console.anthropic.com/) (Claude is the default engine).
-- Node.js 20+ and pnpm 10+, to build the CLI.
+- Node.js 22.12+, to build the CLI.
 
 ## 0. Build the CLI
 
-`@warden/cli` is not on npm yet, so there is no one-line install: `npm install @warden/cli`
-and every `npx` form of it return a 404. Build it from source once — it takes a couple of
-minutes, and it is the same build this repository's own QA workflow runs:
+Warden is not on npm. Build it from source once, which takes a couple of minutes:
 
 ```bash
 git clone https://github.com/QuintinBotes/warden.git
 cd warden
-pnpm install --frozen-lockfile
-pnpm -w build
+npx --yes pnpm@10.14.0 --filter "@warden/cli..." install --frozen-lockfile
+npx --yes pnpm@10.14.0 --filter "@warden/cli..." build
 ```
 
 The commands below are written as `warden <subcommand>`. Either alias that to the build —
@@ -28,11 +26,7 @@ alias warden="node /path/to/warden/packages/cli/dist/bin/warden.js"
 ```
 
 — or spell it out as `node /path/to/warden/packages/cli/dist/bin/warden.js <subcommand>`. Full
-detail, and what the invocation will be once the package is published, is in the
-[CLI Reference](cli.md#installing).
-
-Whatever you do, don't run `npx warden`: the unscoped name `warden` on npm is an unrelated
-package from 2014 with no executable in it, so npx downloads a stranger's code and then fails.
+detail is in the [CLI Reference](cli.md#installing), including why not to run `npx warden`.
 
 ## 1. Add the workflow
 
@@ -54,19 +48,17 @@ a tier whose report is never uploaded is invisible to the gate, and a gate with 
 read reports "no tests ran" rather than blocking. The scaffolded gate refuses to pass when
 its download came back empty, for exactly that reason.
 
-The workflow also declares `pull-requests: write` and `checks: write`; without them the
-gate cannot post its comment or check run.
+Only the `qa-gate` job is given `pull-requests: write` and `checks: write`, which it needs to
+post its comment and check run. The other jobs run the pull request's own code, so they get a
+token that can only read. Keep it that way.
 
 Re-running it later is safe. Once you have edited either file, `init` asks before replacing it and
 keeps it if you say no — or if nothing can be asked, as in CI or under a pipe. Pass `--force` when
 you do want the templates back. See [`warden init`](cli.md#warden-init).
 
-Each CLI step in that workflow is written as `npx --yes --package=@warden/cli -- warden …`,
-which is the form that will work once the package ships. **Until then those steps fail on the
-runner with a 404** — the scaffolded file says so in a comment at the top, and points at the
-alternative: build the CLI in a step of your own and call
-`node <path>/packages/cli/dist/bin/warden.js` instead. Nothing about that failure is silent,
-and no other package is downloaded in Warden's name.
+Each job builds the Warden release named by `WARDEN_VERSION` at the top of that workflow, outside
+your checkout and before any of the pull request's code runs, so a pull request cannot change which
+Warden judges it. That takes about a minute and a half per job.
 
 Prefer to copy it by hand? See the full reference workflow in the [GitHub Action guide](github-action.md).
 If you adapt it, keep one shape intact: values a pull request can influence — `test_tags` above

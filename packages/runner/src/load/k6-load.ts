@@ -8,6 +8,7 @@ import {
   type CTRFReport,
   type CTRFTest,
   type GateDecision,
+  withoutSecrets,
 } from '@warden/core';
 
 /**
@@ -172,7 +173,7 @@ export function runK6Load(
   return new Promise<void>((resolve, reject) => {
     const child = spawn('k6', args, {
       cwd: opts.cwd,
-      env: { ...process.env, ...opts.env },
+      env: { ...withoutSecrets(process.env), ...opts.env },
     });
     let stderr = '';
     child.stderr.on('data', (chunk: Buffer) => {

@@ -6,8 +6,24 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Security
+
+- **Tests run without Warden's credentials.** `warden run` no longer passes model keys or VCS tokens
+  to the pull request's code. `WARDEN_PASS_ENV` names any your suite does need.
+- **The Action and the scaffolded workflow no longer run Warden through `npx`.** They build a pinned
+  release outside the checkout (#32).
+- **The scaffolded workflow gives write access only to the gate job.** If you use an earlier one,
+  run `warden init` again or copy its `permissions` blocks.
+- **`vcs.baseUrl` in a config file must be a loopback address.** Set `WARDEN_VCS_BASE_URL` for a
+  self-managed server. **Breaking** for self-managed GitLab, Bitbucket and Azure DevOps.
+- **The Action refuses `pull_request_target`.**
+- **The self-hosted stack has no default Grafana password**, and its dashboards listen on
+  `127.0.0.1` only. The GitHub App image no longer contains local secrets or runs as root.
+- Dependencies with known vulnerabilities are updated (#35).
+
 ### Changed
 
+- **Node 22.12 or newer is required**; Node 20 is end of life (#34).
 - **The exploratory agent explores.** The model now drives the browser itself, reads the page after
   every action, and gets the diff (`warden agent --base --head`). It can only report a symptom that
   is on the page at that moment, and Warden replays its steps in a clean browser before calling the

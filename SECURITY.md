@@ -27,6 +27,15 @@ Warden never writes secrets to disk or logs. Two secrets are used, both read fro
 | `ANTHROPIC_API_KEY` | The AI engine. Store as a repository/organization secret. |
 | `GITHUB_TOKEN` | PR comments and check runs. The built-in Actions token is sufficient. |
 
+`warden run` starts the pull request's own tests **without** Warden's credentials: model keys, VCS
+tokens, Actions runtime tokens and `INPUT_*`. If your suite tests an app that needs one of them, name
+it in the environment: `WARDEN_PASS_ENV=ANTHROPIC_API_KEY`. The tests can then read it.
+
+That keeps a key out of a test's environment and its logs. It is not a sandbox: code running as the
+same user on the same machine can read another process's environment. To keep secrets from code you
+don't trust, run the tests in a job that has none, as the workflow `warden init` writes does. The
+single-job GitHub Action cannot separate them.
+
 If you believe a secret has been exposed, rotate it immediately. The repository's `.gitignore` excludes `.env*`, key files, and local databases; do not force-add them.
 
 ## The repository under test is untrusted input
@@ -44,8 +53,13 @@ construction:
   where prompt text — the diff, seeded fixture values, live page text — is sent, so from a config
   file it must be an `http(s)` URL naming a loopback host. A remote Ollama is configured with
   `WARDEN_OLLAMA_BASE_URL` in the environment, which the repository cannot write.
+- **Nor can it redirect your access token.** `vcs.baseUrl` decides where the token that posts the
+  gate is sent, so the same rule holds; a self-managed server is configured with
+  `WARDEN_VCS_BASE_URL`.
+- **It cannot choose which Warden runs.** The Action and the workflow `warden init` writes build a
+  pinned release outside the checkout.
 
-Neither restriction applies to `defineConfig` called programmatically in your own process: that
+None of these applies to `defineConfig` called programmatically in your own process: that
 config is yours.
 
 ## Untrusted data in CI

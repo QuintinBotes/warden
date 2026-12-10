@@ -6,7 +6,7 @@
  * The Markdown mirrors the blueprint's "AI QA Report" template (Part VI).
  */
 import type { ExploratoryFinding, Severity } from '@warden/core';
-import { escapeMarkdownCell } from '@warden/core';
+import { CLI_ENTRY, escapeMarkdownCell } from '@warden/core';
 import type { AggregateFailure, AggregateSummary } from './parse.js';
 import type { CheckAnnotation, CreateCheckParams, GateVerdict, TierFailure } from './types.js';
 
@@ -129,8 +129,8 @@ export function renderPrReport(input: PrReportInput): string {
     parts.push('');
     parts.push(
       '> ⚠️ No `warden.config` was found in this repository. The risk score and the tiers that ' +
-        "ran are Warden's built-in defaults, not this repository's — run `npx warden init` to " +
-        'configure them.',
+        "ran are Warden's built-in defaults, not this repository's — run " +
+        `\`node <warden checkout>/${CLI_ENTRY} init\` to configure them.`,
     );
   }
   if (summary) {

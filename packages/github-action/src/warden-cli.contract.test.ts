@@ -15,7 +15,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Command } from 'commander';
 import { buildProgram } from '@warden/cli';
-import { CLI_LAUNCHER } from './warden-cli.js';
 import { analyze, aggregate, runAgent, runTier } from './warden-cli.js';
 import type { ExecFn, ExecResult } from './types.js';
 
@@ -39,15 +38,7 @@ async function parseWithRealCli(args: string[]): Promise<void> {
   await program.parseAsync(args, { from: 'user' });
 }
 
-/** The subcommand argv, with npx's own launcher flags (`--yes --package=… --`) stripped. */
-function subcommandArgv(args: string[]): string[] {
-  const bin = args.indexOf('warden');
-  expect(bin, `no \`warden\` in ${args.join(' ')}`).toBeGreaterThan(-1);
-  expect(args.slice(0, bin).join(' ')).toContain('@warden/cli');
-  return args.slice(bin + 1);
-}
-
-/** Runs `build`, captures the single argv it hands the exec fn, and drops the `warden` prefix. */
+/** Runs `build`, captures the single argv it hands the exec fn. */
 async function capture(build: (exec: ExecFn) => Promise<unknown>): Promise<string[]> {
   const calls: { command: string; args: string[] }[] = [];
   const exec: ExecFn = (command, args) => {
@@ -58,8 +49,8 @@ async function capture(build: (exec: ExecFn) => Promise<unknown>): Promise<strin
   await build(exec);
   expect(calls).toHaveLength(1);
   const call = calls[0]!;
-  expect(call.command).toBe(CLI_LAUNCHER);
-  return subcommandArgv(call.args);
+  expect(call.command).toBe('warden');
+  return call.args;
 }
 
 describe('the argv the Action sends is argv the warden CLI accepts', () => {

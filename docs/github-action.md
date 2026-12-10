@@ -21,14 +21,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with: { fetch-depth: 0 }
+        with: { fetch-depth: 0, persist-credentials: false }
       - uses: actions/setup-node@v4
-        with: { node-version: 20 }
+        with: { node-version: 24 }
       - run: npm ci
       - name: Start app
         run: npm run dev &
       - run: npx wait-on http://localhost:3000 --timeout 60000
-      - uses: QuintinBotes/warden@v1
+      - uses: QuintinBotes/warden/packages/github-action@v0.4.2
         with:
           strategy: exploratory
           risk-threshold: '4'
@@ -37,19 +37,21 @@ jobs:
 
 ## What the action needs on the runner
 
-The action does not contain the test machinery: it shells out to the Warden CLI, once per
-step, as `npx --yes --package=@warden/cli -- warden <command>`. The package name is explicit
-because the unscoped `warden` on npm is an unrelated 2014 package with no executable in it —
-a bare `npx warden` downloads that instead and dies with "could not determine executable to
-run".
+The action runs the Warden CLI once per step. GitHub downloads this whole repository to run the
+action, so the CLI's source is already on the runner at the version you pinned. The first step
+builds it there, outside your checkout, which takes about a minute and a half. It needs Node 22.12
+or newer on the `PATH`; `actions/setup-node` provides it.
 
-**`@warden/cli` is not published to npm yet**, so on a runner those calls return a 404 until it
-is. `npx` prefers a copy already present in the job's `node_modules` over the registry, so the
-way to use the action before publication is to put one there: check out and build this
-repository ([CLI Reference](cli.md#installing)), then install the built `packages/cli` into the
-workspace the action runs in.
-[`.github/workflows/warden-selftest.yml`](https://github.com/QuintinBotes/warden/blob/main/.github/workflows/warden-selftest.yml)
-takes the other route — it skips the action and runs the built binary directly.
+### What a pull request's code can reach
+
+Each step gets only the credentials it uses: the model key goes to the agent, the GitHub token to
+the report, and your tests get neither (see [Handling secrets](../SECURITY.md#handling-secrets)).
+But the action is one job, and code running in it as the same user can read another process's
+environment. **Where people you don't trust can open pull requests that receive your secrets, use
+the multi-job workflow [`warden init`](cli.md#warden-init) writes instead**: there, the jobs that
+run your tests never hold a secret.
+
+The action refuses to run on `pull_request_target`, which would hand your secrets to a fork's code.
 
 ## Inputs
 
@@ -81,7 +83,7 @@ it is one.
 Use them in later steps:
 
 ```yaml
-      - uses: QuintinBotes/warden@v1
+      - uses: QuintinBotes/warden/packages/github-action@v0.4.2
         id: qa
         with:
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -97,7 +99,7 @@ contain the PR's base commit — so the diff cannot be read at all. Check out th
 
 ```yaml
       - uses: actions/checkout@v4
-        with: { fetch-depth: 0 }
+        with: { fetch-depth: 0, persist-credentials: false }
 ```
 
 ### What happens when the diff cannot be read
@@ -154,7 +156,7 @@ builds is therefore asserted against the CLI's own Commander tree, in
 ## When a tier does not complete
 
 Tiers fail for reasons that have nothing to do with your code: a browser is OOM-killed, the preview
-URL is down, `npx` cannot install, the runner is evicted. A tier that dies that way writes no report
+URL is down, the runner is evicted. A tier that dies that way writes no report
 file — so the aggregate step that follows scores only the tiers that survived.
 
 Warden fails **closed** here. The pipeline still finishes (the tiers that did run are worth
@@ -198,19 +200,16 @@ without your confirmation — see [`warden init`](cli.md#warden-init).
 
 ## How the Action reaches the gate
 
-The Action does not import the CLI — it shells out to `npx --yes --package=@warden/cli -- warden`
-(never the bare `npx warden`, which is somebody else's package), exactly as a hand-written
-workflow would. The last of those calls is the one that decides the merge:
+The Action does not import the CLI. It runs it as a subprocess, exactly as a hand-written workflow
+would. The last of those calls is the one that decides the merge:
 
 ```
-npx --yes --package=@warden/cli -- warden report aggregate --reports <dir> --pr <n> --json
+warden report aggregate --reports <dir> --pr <n> --json
 ```
 
 `--json` is required, not cosmetic. Without it the CLI prints a sentence for a human and the
 Action has nothing to parse; because a gate that cannot be read [fails closed](../CHANGELOG.md),
-that reads as `BLOCK` on every pull request. The `warden` version `npx` resolves must therefore
-be new enough to support `--json` — pin the CLI in your workflow (`--package=@warden/cli@<version>`,
-or a `devDependency`) if you need that guaranteed rather than inferred from `npx`'s latest.
+that reads as `BLOCK` on every pull request.
 
 The parsed shape is `GateReport` from `@warden/core`, documented under
 [`warden report`](cli.md#warden-report).
@@ -228,12 +227,12 @@ never re-scans:
 
 ```yaml
 # Wrong — the tag text becomes part of the command line.
-- run: npx --yes --package=@warden/cli -- warden run --grep "${{ needs.analyze.outputs.test_tags }}"
+- run: warden run --grep "${{ needs.analyze.outputs.test_tags }}"
 
 # Right — the tag text is one argument, whatever it contains.
 - env:
     TEST_TAGS: ${{ needs.analyze.outputs.test_tags }}
-  run: npx --yes --package=@warden/cli -- warden run --grep "$TEST_TAGS"
+  run: warden run --grep "$TEST_TAGS"
 ```
 
 The same holds for anything else a PR influences: branch and PR titles, author names, and label

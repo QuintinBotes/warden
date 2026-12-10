@@ -4,7 +4,7 @@ import { createNodeMiddleware } from '@octokit/webhooks';
 import {
   ConfigError,
   WardenConfigSchema,
-  assertPromptsStayLocal,
+  assertSafeEndpoints,
   defineConfig,
   type DiffFile,
   type FileAccess,
@@ -110,7 +110,7 @@ export async function loadRepoConfig(
   if (!result.success) {
     throw new ConfigError(`Invalid ${configPath}: ${result.error.message}`);
   }
-  assertPromptsStayLocal(result.data, configPath);
+  assertSafeEndpoints(result.data, configPath);
   return { config: result.data, sourcePath: configPath, configured: true };
 }
 

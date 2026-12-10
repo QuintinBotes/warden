@@ -5,6 +5,7 @@ import {
   type CTRFReport,
   type CTRFTest,
   type GateDecision,
+  withoutSecrets,
 } from '@warden/core';
 
 /**
@@ -225,7 +226,7 @@ export function runComponentTests(
 
   const command = opts.command ?? (isPlaywright ? 'npx' : 'test-storybook');
   const args: string[] = [];
-  const env: NodeJS.ProcessEnv = { ...process.env, ...opts.env };
+  const env: NodeJS.ProcessEnv = { ...withoutSecrets(process.env), ...opts.env };
 
   if (isPlaywright) {
     args.push('playwright', 'test', '--reporter=json');

@@ -1,4 +1,4 @@
-import { describe, expect, it, beforeEach, afterEach } from 'vitest';
+import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -47,6 +47,7 @@ async function installFakePlaywright(projectDir: string): Promise<string> {
     cli,
     `printf '%s\\n' "$@" > "${cli}.argv"\n` +
       `pwd > "${cli}.cwd"\n` +
+      `env > "${cli}.env"\n` +
       `cat <<'JSON'\n${JSON.stringify(report)}\nJSON`,
   );
   return cli;
@@ -93,6 +94,33 @@ describe('runPlaywright binary resolution', () => {
     expect(err.message).toContain(project);
     expect(err.message).toContain('@playwright/test');
     expect(err.message).toContain(PLAYWRIGHT_BIN_ENV);
+  });
+
+  it("keeps Warden's credentials out of the pull request's tests, unless told to pass one", async () => {
+    const project = join(root, 'secrets');
+    await mkdir(project, { recursive: true });
+    const cli = await installFakePlaywright(project);
+    const seen = async (): Promise<string> => {
+      await runPlaywright({ cwd: project });
+      return readFile(`${cli}.env`, 'utf-8');
+    };
+
+    vi.stubEnv('ANTHROPIC_API_KEY', 'sentinel-key');
+    vi.stubEnv('GITHUB_TOKEN', 'sentinel-token');
+    vi.stubEnv('INPUT_ANTHROPIC-API-KEY', 'sentinel-input');
+    vi.stubEnv('APP_SETTING', 'kept');
+    try {
+      const env = await seen();
+      expect(env).not.toContain('sentinel');
+      expect(env).toContain('APP_SETTING=kept');
+
+      vi.stubEnv('WARDEN_PASS_ENV', 'ANTHROPIC_API_KEY');
+      const allowed = await seen();
+      expect(allowed).toContain('ANTHROPIC_API_KEY=sentinel-key');
+      expect(allowed).not.toContain('sentinel-token');
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('runs the Playwright the project installed, with the tier grep it was given', async () => {

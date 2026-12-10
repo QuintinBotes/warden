@@ -1,6 +1,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { CLI_COMMAND_PREFIX, CLI_PACKAGE } from '@warden/core';
+import { CLI_BIN, CLI_BUILD_STEPS, CLI_ENTRY, CLI_RELEASE, CLI_REPOSITORY } from '@warden/core';
 
 /**
  * What `init` did to one file.
@@ -47,12 +47,7 @@ const CONFIG_TEMPLATE = `/**
  * delete anything you don't need. Full reference:
  * https://github.com/QuintinBotes/warden/blob/main/docs/configuration.md
  *
- * This starter is import-free so it works immediately, even from a one-off
- * \`${CLI_COMMAND_PREFIX} init\`. Once you've added ${CLI_PACKAGE} as a dependency you can
- * switch to the typed helper:
- *
- *   import { defineConfig } from '@warden/core';
- *   export default defineConfig({ ... });
+ * This starter is import-free so it works with nothing installed.
  *
  * Warden parses this file as data and never executes it, so keep it to literal values — no
  * function calls, no process.env, no template substitutions. (A computed config needs
@@ -99,20 +94,24 @@ export default {
 };
 `;
 
+/**
+ * Runs before anything of the pull request's does (its `npm ci` runs install scripts), so nothing
+ * in it can change what gets built.
+ */
+const GET_WARDEN = `      - name: Get Warden
+        run: |
+          git clone --depth 1 --branch "$WARDEN_VERSION" ${CLI_REPOSITORY} "$RUNNER_TEMP/warden"
+          cd "$RUNNER_TEMP/warden"
+${CLI_BUILD_STEPS.map((args) => `          npx ${args.join(' ')}`).join('\n')}
+          mkdir bin
+          chmod +x ${CLI_ENTRY}
+          ln -s ../${CLI_ENTRY} bin/${CLI_BIN}
+          echo "$RUNNER_TEMP/warden/bin" >> "$GITHUB_PATH"`;
+
 const WORKFLOW_TEMPLATE = `# Warden's tiered QA pipeline.
 #
-# Every step below runs the CLI as:
-#
-#   ${CLI_COMMAND_PREFIX} <command>
-#
-# The package is named on purpose. On npm the unscoped name \`warden\` belongs to an unrelated
-# package that ships no executable, and a bare name is the spec a launcher resolves.
-#
-# ${CLI_PACKAGE} is not published to npm yet, so these steps fail with a 404 until it is.
-# Until then, build the CLI (see the link below) and call the built binary instead:
-#
-#   - run: node path/to/warden/packages/cli/dist/bin/warden.js run --grep "@smoke" ...
-#
+# Each job builds the Warden release named by WARDEN_VERSION from source, outside your checkout,
+# and then runs it as \`${CLI_BIN} <command>\`:
 # https://github.com/QuintinBotes/warden/blob/main/docs/cli.md#installing
 name: AI QA
 
@@ -131,21 +130,25 @@ on:
 # after it carry \`if: always()\` so the pipeline still reaches the QA gate, which is what
 # posts the decision and the failing tests to the PR.
 
-# The gate posts a PR comment and a check run; without these the aggregate step below
-# fails on a 403 instead of reporting a decision.
+# The tier jobs run the pull request's code, so they get a token that can only read. The gate
+# job, which runs none of it, adds the write access it needs.
 permissions:
   contents: read
-  pull-requests: write
-  checks: write
+
+env:
+  WARDEN_VERSION: ${CLI_RELEASE}
 
 jobs:
   smoke:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
+${GET_WARDEN}
       # \`warden run\` launches the Playwright this repo installed and never downloads one, so the
       # tier needs the dependencies and the browser binaries present before it starts.
       - run: npm ci
@@ -153,7 +156,7 @@ jobs:
       # A blocking tier exits 1 (see docs/cli.md, "Exit codes"). The tier jobs only
       # produce reports; the qa-gate job below is the single step whose exit code is the
       # merge verdict, so a blocking tier must not skip the jobs that lead to it.
-      - run: ${CLI_COMMAND_PREFIX} run --grep "@smoke" --artifacts-dir warden-artifacts/smoke
+      - run: ${CLI_BIN} run --grep "@smoke" --artifacts-dir warden-artifacts/smoke
         continue-on-error: true
       # Every job gets a fresh runner with an empty filesystem, so the gate can only read a
       # tier's CTRF if the tier uploads it. \`if: always()\` because the interesting case is
@@ -179,14 +182,16 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
+${GET_WARDEN}
       - id: analyze
         env:
           BASE_SHA: \${{ github.event.pull_request.base.sha }}
           HEAD_SHA: \${{ github.sha }}
-        run: ${CLI_COMMAND_PREFIX} analyze --base "$BASE_SHA" --head "$HEAD_SHA" --output "$GITHUB_OUTPUT"
+        run: ${CLI_BIN} analyze --base "$BASE_SHA" --head "$HEAD_SHA" --output "$GITHUB_OUTPUT"
 
   selective:
     needs: analyze
@@ -194,9 +199,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
+${GET_WARDEN}
       # \`warden run\` launches the Playwright this repo installed and never downloads one, so the
       # tier needs the dependencies and the browser binaries present before it starts.
       - run: npm ci
@@ -205,7 +213,7 @@ jobs:
       - env:
           # Derived from the pull request's own file paths — never interpolate it into a script.
           TEST_TAGS: \${{ needs.analyze.outputs.test_tags }}
-        run: ${CLI_COMMAND_PREFIX} run --grep "$TEST_TAGS" --artifacts-dir warden-artifacts/selective
+        run: ${CLI_BIN} run --grep "$TEST_TAGS" --artifacts-dir warden-artifacts/selective
         continue-on-error: true
       - if: always()
         uses: actions/upload-artifact@v4
@@ -220,9 +228,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
+${GET_WARDEN}
       # The secret must match ai.provider in warden.config.ts (OPENAI_API_KEY for 'openai',
       # GEMINI_API_KEY for 'gemini'). With no usable key this step fails; it never stubs the
       # model, because a stubbed report reads exactly like a run that found no bugs.
@@ -235,7 +246,7 @@ jobs:
           ANTHROPIC_API_KEY: \${{ secrets.ANTHROPIC_API_KEY }}
           PREVIEW_URL: \${{ vars.PREVIEW_URL }}
           PR_NUMBER: \${{ github.event.pull_request.number }}
-        run: ${CLI_COMMAND_PREFIX} agent --strategy exploratory --url "$PREVIEW_URL" --pr-number "$PR_NUMBER" --output warden-agent/exploratory-report.json
+        run: ${CLI_BIN} agent --strategy exploratory --url "$PREVIEW_URL" --pr-number "$PR_NUMBER" --output warden-agent/exploratory-report.json
       - if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -247,11 +258,19 @@ jobs:
     needs: [selective, exploratory]
     if: always()
     runs-on: ubuntu-latest
+    # For the PR comment and the check run. Without these the aggregate step fails on a 403.
+    permissions:
+      contents: read
+      pull-requests: write
+      checks: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
+${GET_WARDEN}
       # Pulls every tier's CTRF back onto this runner, one directory per artifact under
       # warden-artifacts/. \`warden report aggregate\` walks that tree, so the nesting is
       # fine; the pattern excludes warden-agent-*, which is not CTRF and would fail to parse.
@@ -277,7 +296,7 @@ jobs:
           # Pull-request data — never interpolate it into a script.
           PR_NUMBER: \${{ github.event.pull_request.number }}
           HEAD_SHA: \${{ github.event.pull_request.head.sha }}
-        run: ${CLI_COMMAND_PREFIX} report aggregate --reports warden-artifacts --pr "$PR_NUMBER" --head-sha "$HEAD_SHA"
+        run: ${CLI_BIN} report aggregate --reports warden-artifacts --pr "$PR_NUMBER" --head-sha "$HEAD_SHA"
 `;
 
 /**

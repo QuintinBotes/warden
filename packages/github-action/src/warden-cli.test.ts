@@ -22,14 +22,6 @@ const execFileAsync = promisify(execFile);
  */
 const CLI_BIN = fileURLToPath(new URL('../../cli/dist/bin/warden.js', import.meta.url));
 
-/** The subcommand argv, with npx's own launcher flags (`--yes --package=… --`) stripped. */
-function subcommandArgv(args: string[]): string[] {
-  const bin = args.indexOf('warden');
-  expect(bin, `no \`warden\` in ${args.join(' ')}`).toBeGreaterThan(-1);
-  expect(args.slice(0, bin).join(' ')).toContain('@warden/cli');
-  return args.slice(bin + 1);
-}
-
 /** Runs the action's `runAgent` against a capturing exec and returns the argv it would send. */
 async function agentArgv(
   overrides: Partial<Parameters<typeof runAgent>[1]> = {},
@@ -52,7 +44,7 @@ async function agentArgv(
 
 describe('runAgent argv', () => {
   it('sends the provider and model the action was configured with', async () => {
-    const argv = subcommandArgv(await agentArgv({ provider: 'openai', model: 'gpt-5' }));
+    const argv = await agentArgv({ provider: 'openai', model: 'gpt-5' });
     expect(argv[0]).toBe('agent');
     expect(argv).toContain('--provider');
     expect(argv[argv.indexOf('--provider') + 1]).toBe('openai');
@@ -69,10 +61,10 @@ describe('runAgent argv', () => {
     // *value*, which it can only do once every flag before it has parsed.
     const argv = await agentArgv({ provider: 'definitely-not-a-provider' });
 
-    // A config-less directory, exactly like a checkout the action runs `npx warden` in.
+    // A config-less directory, exactly like a checkout the action runs `warden` in.
     const cwd = await mkdtemp(join(tmpdir(), 'warden-action-cli-'));
     try {
-      const result = await execFileAsync(process.execPath, [CLI_BIN, ...subcommandArgv(argv)], {
+      const result = await execFileAsync(process.execPath, [CLI_BIN, ...argv], {
         cwd,
       }).then(
         (ok) => ({ code: 0, stderr: ok.stderr }),
@@ -170,19 +162,10 @@ describe('the action reads an exit-1 gate instead of calling it a crash', () => 
 });
 
 /**
- * `npx warden …` does not run this project's CLI.
- *
- * The unscoped name `warden` on npm belongs to an unrelated package published in 2014
- * ("A wrapper for Panopticon", latest 0.1.1) which declares no `bin`. Handed that name,
- * npx downloads a stranger's tarball and then exits with "could not determine executable
- * to run" — a third-party download where the user asked for Warden, and a failure message
- * that names nothing the user can act on.
- *
- * So every call the action shells out has to name the package the binary actually comes
- * from. These tests assert the argv, because the argv is where the resolution happens.
+ * The action names the CLI `warden` and leaves where it comes from to `defaultExec`, which runs
+ * the one built from the action's own source. A launcher here (npx, or a path into the checkout)
+ * would let the pull request or a stranger's npm package choose the code that holds the keys.
  */
-const CLI_PACKAGE = '@warden/cli';
-
 interface Call {
   command: string;
   args: string[];
@@ -218,31 +201,29 @@ async function everyCall(): Promise<Call[]> {
 }
 
 describe('how the action names the CLI it shells out to', () => {
-  it('never hands npx the unscoped package name `warden`', async () => {
+  it('calls `warden` itself, with no launcher in between', async () => {
     for (const call of await everyCall()) {
-      // npx resolves its first positional as a package spec: `warden` there is the
-      // stranger's package, not this one.
-      expect(call.args[0], `\`${call.command} ${call.args.join(' ')}\``).not.toBe('warden');
-      expect(call.args.join(' ')).not.toMatch(/(^|\s)npx\s+warden(\s|$)/);
+      expect(call.command).toBe('warden');
+      expect(['analyze', 'run', 'agent', 'report']).toContain(call.args[0]);
     }
   });
 
-  it('names @warden/cli, the package that contains the binary', async () => {
-    for (const call of await everyCall()) {
-      expect(
-        call.args.some((arg) => arg === CLI_PACKAGE || arg === `--package=${CLI_PACKAGE}`),
-        `\`${call.command} ${call.args.join(' ')}\` does not name ${CLI_PACKAGE}`,
-      ).toBe(true);
-    }
-  });
+  it("runs the CLI built from the action's own source, not one in the checkout or on the PATH", async () => {
+    const dir = await fs.mkdtemp(path.join(tmpdir(), 'warden-action-impostor-'));
+    try {
+      const bin = path.join(dir, 'node_modules', '.bin');
+      await fs.mkdir(bin, { recursive: true });
+      await fs.writeFile(path.join(bin, 'warden'), '#!/bin/sh\necho IMPOSTOR\n', { mode: 0o755 });
 
-  it("ends npx's own flags with `--`, so a CLI flag cannot be eaten by the launcher", async () => {
-    for (const call of await everyCall()) {
-      const separator = call.args.indexOf('--');
-      expect(separator, `\`${call.args.join(' ')}\` has no -- separator`).toBeGreaterThan(-1);
-      expect(call.args[separator + 1]).toBe('warden');
+      const { stdout } = await defaultExec('warden', ['--version'], {
+        cwd: dir,
+        env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` },
+      });
+      expect(stdout).toMatch(/^\d+\.\d+\.\d+/);
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
     }
-  });
+  }, 30_000);
 
   it('still passes the subcommand and its flags through unchanged', async () => {
     const [analyzeCall, runCall, agentCall, aggregateCall] = await everyCall();

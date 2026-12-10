@@ -21,6 +21,7 @@ export * from './config';
 export * from './gates';
 export * from './cli-invocation';
 export * from './logger';
+export * from './secrets';
 export * from './v2';
 export * from './coverage-sync';
 export * from './apply-unified-diff';

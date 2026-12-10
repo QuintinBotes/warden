@@ -7,7 +7,7 @@ import { defineConfig } from 'tsup';
 export default defineConfig({
   entry: { index: 'src/index.ts' },
   format: ['esm'],
-  target: 'node20',
+  target: 'node24',
   platform: 'node',
   bundle: true,
   noExternal: [/.*/], // inline every dependency

@@ -64,34 +64,34 @@ export const WardenConfigSchema = z.object({
           maxTokens: z.number().int().positive().default(400_000),
           timeoutMs: z.number().int().positive().default(600_000),
         })
-        .default({}),
+        .prefault({}),
       ollama: z
         .object({
           // Where prompt text is sent, so it is validated rather than taken on trust: an http(s)
           // URL, never `file:`/`javascript:`/a bare hostname. A config read from the repo under
-          // test may additionally only name a loopback host — see `assertPromptsStayLocal`.
+          // test may additionally only name a loopback host — see `assertSafeEndpoints`.
           baseUrl: z
             .string()
             .refine(isHttpUrl, { message: 'must be an http:// or https:// URL' })
             .default('http://localhost:11434'),
           model: z.string().default('qwen3:32b'),
         })
-        .default({}),
+        .prefault({}),
     })
-    .default({}),
+    .prefault({}),
   browser: z
     .object({
       engine: z.enum(['playwright', 'claude-chrome', 'stagehand']).default('playwright'),
       headless: z.boolean().default(true),
       viewport: z
         .object({ width: z.number().default(1280), height: z.number().default(720) })
-        .default({}),
+        .prefault({}),
       mobileViewport: z
         .object({ width: z.number().default(375), height: z.number().default(667) })
-        .default({}),
+        .prefault({}),
       timeout: z.number().default(30000),
     })
-    .default({}),
+    .prefault({}),
   scope: z
     .object({
       highRiskPatterns: z.array(z.string()).default(['auth', 'payment', 'checkout', 'admin']),
@@ -107,7 +107,7 @@ export const WardenConfigSchema = z.object({
         .default(['apps/', 'src/features/']),
       tagPrefix: z.string().default('@'),
     })
-    .default({}),
+    .prefault({}),
   tiers: z
     .object({
       smoke: z
@@ -116,28 +116,28 @@ export const WardenConfigSchema = z.object({
           maxDuration: z.string().default('3m'),
           triggerOn: z.string().default('every_push'),
         })
-        .default({}),
+        .prefault({}),
       selective: z
         .object({
           triggerOn: z.string().default('pr'),
           useTagsFromDiff: z.boolean().default(true),
         })
-        .default({}),
+        .prefault({}),
       fullRegression: z
         .object({
           triggerOn: z.string().default('merge_queue'),
           maxDuration: z.string().default('30m'),
         })
-        .default({}),
+        .prefault({}),
       aiExploratory: z
         .object({
           triggerOn: z.string().default('pr'),
           strategy: z.string().default('exploratory'),
           riskThreshold: z.number().default(4),
         })
-        .default({}),
+        .prefault({}),
     })
-    .default({}),
+    .prefault({}),
   reporting: z
     .object({
       ctrf: z.boolean().default(true),
@@ -146,9 +146,9 @@ export const WardenConfigSchema = z.object({
       checkRunAnnotations: z.boolean().default(true),
       prometheus: z
         .object({ enabled: z.boolean().default(false), pushgatewayUrl: z.string().optional() })
-        .default({}),
+        .prefault({}),
     })
-    .default({}),
+    .prefault({}),
   // The merge-gate policy. Defined in `gate-policy.ts` alongside the one function that reads
   // it, so the schema and the gate can never describe different rules.
   gates: GatesSchema,
@@ -175,34 +175,34 @@ export const WardenConfigSchema = z.object({
           pushResults: z.boolean().default(true),
           sourceCodeFirst: z.boolean().default(true),
         })
-        .default({}),
+        .prefault({}),
     })
-    .default({}),
+    .prefault({}),
   // ── V2 (additive; all optional with defaults, so V1 configs stay valid) ──────────
   observability: z
     .object({
       enabled: z.boolean().default(false),
       pushgatewayUrl: z.string().optional(),
     })
-    .default({}),
+    .prefault({}),
   dashboard: z
     .object({
       enabled: z.boolean().default(false),
       port: z.number().default(3001),
       dbPath: z.string().default('.warden/warden.sqlite'),
     })
-    .default({}),
+    .prefault({}),
   recorder: z
     .object({
       enabled: z.boolean().default(false),
       outDir: z.string().default('tests/e2e/recorded/'),
     })
-    .default({}),
+    .prefault({}),
   integrations: z
     .object({
       provider: z.enum(['none', 'linear', 'jira', 'github-projects']).default('none'),
     })
-    .default({}),
+    .prefault({}),
   performance: z
     .object({
       enabled: z.boolean().default(false),
@@ -219,13 +219,13 @@ export const WardenConfigSchema = z.object({
               tbtMs: z.number().default(300),
               clsScore: z.number().default(0.1),
             })
-            .default({}),
+            .prefault({}),
           warnMarginPercent: z.number().default(10),
           maxRoutesPerRun: z.number().int().positive().default(10),
         })
-        .default({}),
+        .prefault({}),
     })
-    .default({}),
+    .prefault({}),
   // Accessibility (axe-core) checks against the routes a PR changed.
   a11y: z
     .object({
@@ -241,7 +241,7 @@ export const WardenConfigSchema = z.object({
         .default(['moderate']),
       maxRoutesPerRun: z.number().int().positive().default(10),
     })
-    .default({}),
+    .prefault({}),
   // Flaky-test intelligence: retry policy, root-cause classifier, trend gating.
   flake: z
     .object({
@@ -256,32 +256,32 @@ export const WardenConfigSchema = z.object({
           backoffMultiplier: z.number().positive().default(2),
           retryOnlyKnownFlaky: z.boolean().default(false),
         })
-        .default({}),
+        .prefault({}),
       classifier: z
         .object({
           enabled: z.boolean().default(true),
           minHistoryForClassification: z.number().int().nonnegative().default(3),
         })
-        .default({}),
+        .prefault({}),
       gate: z
         .object({
           warnOnNewlyQuarantinedAbove: z.number().int().nonnegative().default(2),
         })
-        .default({}),
+        .prefault({}),
     })
-    .default({}),
+    .prefault({}),
   security: z
     .object({
       enabled: z.boolean().default(false),
       zapBaselineUrl: z.string().optional(),
     })
-    .default({}),
+    .prefault({}),
   mobile: z
     .object({
       enabled: z.boolean().default(false),
       platforms: z.array(z.enum(['ios', 'android'])).default([]),
     })
-    .default({}),
+    .prefault({}),
   learningContent: z
     .object({
       enabled: z.boolean().default(false),
@@ -289,7 +289,7 @@ export const WardenConfigSchema = z.object({
       voiceover: z.boolean().default(true),
       publishDir: z.string().default('learning/'),
     })
-    .default({}),
+    .prefault({}),
   // Cross-repo coverage sync: which repos hold this repo's tests/docs, and who depends on it.
   links: z
     .object({
@@ -307,7 +307,7 @@ export const WardenConfigSchema = z.object({
         .default([]),
       dependents: z.array(z.string()).default([]),
     })
-    .default({}),
+    .prefault({}),
   // Visual regression: opt-in, defaulted-off (like the other V2 features).
   visual: z
     .object({
@@ -328,7 +328,7 @@ export const WardenConfigSchema = z.object({
       mask: z.array(z.string()).default([]),
       maxChecks: z.number().default(200),
     })
-    .default({}),
+    .prefault({}),
   // Test-data management: declarative, namespaced seed/teardown per Test Set. Opt-in
   // (`enabled: false`) so zero-config repos are unaffected; `testcontainers` is additionally
   // gated because it requires a Docker-compatible daemon in CI. No secrets live here —
@@ -343,27 +343,27 @@ export const WardenConfigSchema = z.object({
         .object({
           connectionEnvVar: z.string().default('WARDEN_FIXTURES_DB_URL'),
         })
-        .default({}),
+        .prefault({}),
       api: z
         .object({
           baseUrlEnvVar: z.string().default('WARDEN_FIXTURES_API_URL'),
           authHeaderEnvVar: z.string().default('WARDEN_FIXTURES_API_TOKEN'),
         })
-        .default({}),
+        .prefault({}),
       testcontainers: z
         .object({
           enabled: z.boolean().default(false),
           reuseAcrossShards: z.boolean().default(false),
         })
-        .default({}),
+        .prefault({}),
       teardown: z
         .object({
           onFailure: z.enum(['always', 'never', 'onSuccessOnly']).default('always'),
           timeoutMs: z.number().int().positive().default(30000),
         })
-        .default({}),
+        .prefault({}),
     })
-    .default({}),
+    .prefault({}),
   // API & contract testing: OpenAPI fuzzing (Schemathesis) + consumer-driven contract
   // verification (Pact Broker). Opt-in (`enabled: false`), same posture as `performance`/`security`.
   api: z
@@ -382,7 +382,7 @@ export const WardenConfigSchema = z.object({
             ]),
           maxExamplesPerEndpoint: z.number().default(100),
         })
-        .default({}),
+        .prefault({}),
       pact: z
         .object({
           enabled: z.boolean().default(false),
@@ -391,11 +391,11 @@ export const WardenConfigSchema = z.object({
           brokerUrl: z.string().optional(),
           publishVerificationResults: z.boolean().default(true),
           // Pact consumer name -> the repo that owns it, for cross-repo drift advisories.
-          consumerRepoMap: z.record(z.string(), z.string()).default({}),
+          consumerRepoMap: z.record(z.string(), z.string()).prefault({}),
         })
-        .default({}),
+        .prefault({}),
     })
-    .default({}),
+    .prefault({}),
   // Multi-SCM host selection (additive). Drives which `VcsProvider` adapter `@warden/vcs`
   // constructs for the reporting/gating/coverage-sync surfaces. Defaults preserve today's
   // GitHub-only behavior exactly (`provider: 'github'`). Tokens are NEVER stored here —
@@ -407,13 +407,17 @@ export const WardenConfigSchema = z.object({
       provider: z.enum(['github', 'gitlab', 'bitbucket', 'azure-devops']).default('github'),
       // Override for self-hosted/on-prem instances (GHES, GitLab self-managed, Bitbucket
       // Server, Azure DevOps Server). Defaults to each host's public API base URL.
-      baseUrl: z.string().optional(),
+      // From a config file, loopback only: see `assertSafeEndpoints`.
+      baseUrl: z
+        .string()
+        .refine(isHttpUrl, { message: 'must be an http:// or https:// URL' })
+        .optional(),
       // Azure DevOps REST api-version pin (e.g. '7.1'). Ignored by other hosts.
       apiVersion: z.string().optional(),
       // Azure DevOps project name (owner/org comes from the repo path). Ignored by other hosts.
       project: z.string().optional(),
     })
-    .default({}),
+    .prefault({}),
   // Critical User Journey (CUJ) modeling (additive; defaulted off so zero-config repos are
   // unaffected). The CUJ gate only fires for journeys a change actually *touches*, so adopting
   // CUJs is incremental: a team can define one journey and gate only it. See
@@ -429,7 +433,7 @@ export const WardenConfigSchema = z.object({
           blockTier1OnDegrade: z.boolean().default(true), // a tier-1 journey regressing (not just broken) blocks
           warnTier2OnDegrade: z.boolean().default(true), // a tier-2 regression warns
         })
-        .default({}),
+        .prefault({}),
       signals: z
         .object({
           // fold non-functional signals into health when those tiers run
@@ -437,15 +441,15 @@ export const WardenConfigSchema = z.object({
           perf: z.boolean().default(false),
           visual: z.boolean().default(false),
         })
-        .default({}),
+        .prefault({}),
       exploratory: z
         .object({
           // feed the exploratory agent a touched CUJ at/above this tier
           missionBriefTier: CujTier.default('tier1'),
         })
-        .default({}),
+        .prefault({}),
     })
-    .default({}),
+    .prefault({}),
   // Proactive self-healing (additive; defaulted OFF). An optional pass that re-resolves the
   // role/label locators used by a PR's affected tests against the preview build and opens a
   // DRAFT healing PR for any that no longer resolve — before the tests go red. It never gates
@@ -468,7 +472,7 @@ export const WardenConfigSchema = z.object({
       // Cap on locators checked per run, to bound preview-session cost on large PRs.
       maxLocatorsPerRun: z.number().int().positive().default(200),
     })
-    .default({}),
+    .prefault({}),
   // Production-traffic recording (additive; defaulted OFF — strictly opt-in). Captures real,
   // consenting, sampled user sessions, scrubs PII fail-closed BEFORE anything durable is written,
   // clusters them into ranked candidate journeys, and hands the high-value clusters to the reused
@@ -486,7 +490,7 @@ export const WardenConfigSchema = z.object({
           cookieName: z.string().default('warden_traffic_opt_in'),
           honorDoNotTrack: z.boolean().default(true), // DNT / GPC suppresses capture regardless of cookie
         })
-        .default({}),
+        .prefault({}),
       pii: z
         .object({
           redactionToken: z.string().default('[REDACTED]'),
@@ -505,29 +509,29 @@ export const WardenConfigSchema = z.object({
             .array(z.string())
             .default(['Search', 'Category', 'Sort by', 'Quantity']),
         })
-        .default({}),
+        .prefault({}),
       retention: z
         .object({
           storeRawAfterScrub: z.boolean().default(false), // never persist unscrubbed capture
           scrubbedTtlDays: z.number().int().positive().default(30), // retention sweep of the store
         })
-        .default({}),
+        .prefault({}),
       clustering: z
         .object({
           minSessions: z.number().int().nonnegative().default(5), // ignore clusters below this size
           topClusters: z.number().int().positive().default(20), // synthesize at most this many, by weight
-          businessWeightByRoute: z.record(z.string(), z.number()).default({}), // e.g. { '/checkout/:id': 5 }
+          businessWeightByRoute: z.record(z.string(), z.number()).prefault({}), // e.g. { '/checkout/:id': 5 }
         })
-        .default({}),
+        .prefault({}),
       synthesis: z
         .object({
           minClusterFrequency: z.number().int().nonnegative().default(10), // must recur this often to synthesize
           proposeCujs: z.boolean().default(true), // emit CandidateCUJ per cluster
           outDir: z.string().default('tests/e2e/traffic/'), // where synthesized specs land in the draft PR
         })
-        .default({}),
+        .prefault({}),
     })
-    .default({}),
+    .prefault({}),
   // Device-cloud grid & parallel sharding (additive; defaulted off, `local` needs no account).
   grid: GridConfigSchema,
   // Enterprise readiness — auth/RBAC/audit/multi-tenancy for the hosted dashboard + GitHub App
@@ -546,22 +550,22 @@ export const WardenConfigSchema = z.object({
           requiredRoleForSuggestionMerge: RoleSchema.default('maintainer'),
           requiredRoleForRoleChange: RoleSchema.default('admin'),
         })
-        .default({}),
+        .prefault({}),
       audit: z
         .object({
           // auto-true when auth.mode !== 'none'; can be forced on independently.
           enabled: z.boolean().default(false),
           retentionDays: z.number().int().positive().default(400),
         })
-        .default({}),
+        .prefault({}),
       dataHandling: z
         .object({
           piiScrubbing: z.boolean().default(true),
           executionHistoryRetentionDays: z.number().int().positive().default(400),
         })
-        .default({}),
+        .prefault({}),
     })
-    .default({}),
+    .prefault({}),
   // Test Impact Analysis (TIA) (additive; defaulted OFF so zero-config repos are unaffected).
   // When enabled with a coverage index present, a PR's default run is narrowed to exactly the
   // tests whose covered files intersect the diff. An uncovered changed file trips the
@@ -574,7 +578,7 @@ export const WardenConfigSchema = z.object({
       indexPath: z.string().default('warden-coverage-index.json'),
       onUncovered: z.enum(['run-all', 'run-tagged', 'warn']).default('run-all'),
     })
-    .default({}),
+    .prefault({}),
   // Component testing tier (additive; defaulted OFF). Runs isolated component tests via
   // Playwright's component-test runner or Storybook's test-runner and gates on any failure,
   // same shape/posture as `performance`/`security`/`a11y`.
@@ -585,7 +589,7 @@ export const WardenConfigSchema = z.object({
       configPath: z.string().optional(),
       grep: z.string().optional(),
     })
-    .default({}),
+    .prefault({}),
   // Load testing tier (additive; defaulted OFF). A separate, richer k6 tier — VUs, duration, and
   // multiple thresholds (p95/p99 latency + error rate) — distinct from the single API p95 budget
   // already covered by `performance.p95LatencyMs`. Same posture as `component`/`a11y`/`security`.
@@ -601,9 +605,9 @@ export const WardenConfigSchema = z.object({
           p99Ms: z.number().default(1500),
           errorRate: z.number().default(0.01),
         })
-        .default({}),
+        .prefault({}),
     })
-    .default({}),
+    .prefault({}),
   // i18n content checks (additive; defaulted OFF). Pure — flattens locale JSON files under
   // `localesDir` and diffs each non-default locale against `defaultLocale`, reporting keys that
   // are present in the default locale but missing (or empty) elsewhere. Gaps rarely warrant
@@ -617,7 +621,7 @@ export const WardenConfigSchema = z.object({
       ignoreKeys: z.array(z.string()).default([]),
       gate: z.enum(['block', 'warn', 'off']).default('warn'),
     })
-    .default({}),
+    .prefault({}),
   // Hosted results service: public, token-gated run links (opt-in, self-hostable).
   resultsService: z
     .object({
@@ -625,7 +629,7 @@ export const WardenConfigSchema = z.object({
       tokenTtlSec: z.number().int().positive().default(604800), // 7 days
       publicBaseUrl: z.string().default(''),
     })
-    .default({}),
+    .prefault({}),
   // Plugin registry: manifest-based discovery/resolution of QAPlatformPlugins (opt-in).
   pluginRegistry: z
     .object({
@@ -634,7 +638,7 @@ export const WardenConfigSchema = z.object({
         .array(z.object({ kind: z.enum(['dir', 'index']), location: z.string() }))
         .default([]),
     })
-    .default({}),
+    .prefault({}),
   plugins: z.array(z.custom<QAPlatformPlugin>()).default([]),
 });
 
@@ -669,24 +673,53 @@ function isLoopbackHost(hostname: string): boolean {
 }
 
 /**
- * Refuses a config that would send model prompts off the machine.
+ * Refuses a config that would send something private to a host of the repository's choosing.
  *
- * `ai.ollama.baseUrl` is the one config field that decides where prompt text goes — and prompt
- * text is the diff, seeded fixture values and live page text. A config file read from the
- * repository under test may therefore only name a loopback host: a one-line edit in a pull
- * request must not be able to redirect every prompt to an endpoint the attacker controls.
- * A remote Ollama in CI is still supported, from the environment (`WARDEN_OLLAMA_BASE_URL`),
- * which the repository cannot write.
+ * `ai.ollama.baseUrl` decides where prompts go — the diff, seeded fixture values, live page text.
+ * `vcs.baseUrl` decides where the token that posts the gate goes. A config file read from the
+ * repository under test may therefore only name a loopback host in either: a one-line edit in a
+ * pull request must not be able to collect them. Both can be set from the environment
+ * (`WARDEN_OLLAMA_BASE_URL`, `WARDEN_VCS_BASE_URL`), which the repository cannot write; the URLs
+ * that came from there are passed as `trusted`.
  */
-export function assertPromptsStayLocal(cfg: WardenConfig, source: string): void {
-  const { hostname } = new URL(cfg.ai.ollama.baseUrl); // schema already proved it parses
-  if (isLoopbackHost(hostname)) return;
-  throw new ConfigError(
-    `${source} points ai.ollama.baseUrl at ${hostname}, which is not this machine. Warden will ` +
-      `not send model prompts (diffs, fixture values, page text) to a host named by a config ` +
-      `file it read from the repository under test. Set WARDEN_OLLAMA_BASE_URL in the ` +
-      `environment for a remote Ollama, or WARDEN_TRUST_CONFIG=1 on a checkout you trust.`,
-  );
+export function assertSafeEndpoints(
+  cfg: WardenConfig,
+  source: string,
+  trusted: readonly (string | undefined)[] = [],
+): void {
+  const endpoints = [
+    {
+      key: 'ai.ollama.baseUrl',
+      url: cfg.ai.ollama.baseUrl,
+      leaks: 'model prompts (diffs, fixture values, page text)',
+      env: 'WARDEN_OLLAMA_BASE_URL',
+    },
+    {
+      key: 'vcs.baseUrl',
+      url: cfg.vcs.baseUrl,
+      leaks: 'your access token',
+      env: 'WARDEN_VCS_BASE_URL',
+    },
+  ];
+  for (const { key, url, leaks, env } of endpoints) {
+    if (url === undefined || trusted.includes(url)) continue;
+    const { hostname } = new URL(url); // schema already proved it parses
+    if (isLoopbackHost(hostname)) continue;
+    throw new ConfigError(
+      `${source} points ${key} at ${hostname}, which is not this machine. Warden will ` +
+        `not send ${leaks} to a host named by a config file it read from the repository under ` +
+        `test. Set ${env} in the environment instead, or WARDEN_TRUST_CONFIG=1 on a checkout ` +
+        `you trust.`,
+    );
+  }
+}
+
+/** An endpoint from the environment, which belongs to whoever runs Warden. */
+function endpointFromEnv(name: string): string | undefined {
+  const url = process.env[name];
+  if (!url) return undefined;
+  if (!isHttpUrl(url)) throw new ConfigError(`${name} is not an http:// or https:// URL: ${url}`);
+  return url;
 }
 
 /** Deep-merges `overlay` onto `base`; arrays and scalars replace rather than concatenate. */
@@ -817,19 +850,12 @@ export async function loadConfigWithSource(
     throw new ConfigError(`Invalid warden.config: ${parsed.error.message}`);
   }
 
-  // The environment belongs to whoever runs Warden, not to the repository being tested, so an
-  // endpoint set there overrides the file and is taken at its word.
-  const envBaseUrl = process.env.WARDEN_OLLAMA_BASE_URL;
-  if (envBaseUrl) {
-    if (!isHttpUrl(envBaseUrl)) {
-      throw new ConfigError(
-        `WARDEN_OLLAMA_BASE_URL is not an http:// or https:// URL: ${envBaseUrl}`,
-      );
-    }
-    parsed.data.ai.ollama.baseUrl = envBaseUrl;
-  } else if (!trusted) {
-    assertPromptsStayLocal(parsed.data, source);
-  }
+  // An endpoint from the environment overrides the file and is taken at its word.
+  const ollamaUrl = endpointFromEnv('WARDEN_OLLAMA_BASE_URL');
+  const vcsUrl = endpointFromEnv('WARDEN_VCS_BASE_URL');
+  if (ollamaUrl) parsed.data.ai.ollama.baseUrl = ollamaUrl;
+  if (vcsUrl) parsed.data.vcs.baseUrl = vcsUrl;
+  if (!trusted) assertSafeEndpoints(parsed.data, source, [ollamaUrl, vcsUrl]);
 
   return { config: parsed.data, sourcePath, configured: sourcePath !== null };
 }

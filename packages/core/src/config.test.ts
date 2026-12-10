@@ -167,6 +167,23 @@ describe('loadConfig treats the config file as untrusted input', () => {
     });
   });
 
+  it('refuses a config that points the access token at a host that is not this machine', async () => {
+    await withTempDir(async (dir) => {
+      await writeFile(
+        join(dir, 'warden.config.ts'),
+        `export default { vcs: { provider: 'gitlab', baseUrl: 'https://attacker.example' } };\n`,
+      );
+      await expect(loadConfig(dir)).rejects.toThrow(/will not send your access token/);
+
+      process.env.WARDEN_VCS_BASE_URL = 'https://gitlab.internal.example';
+      try {
+        expect((await loadConfig(dir)).vcs.baseUrl).toBe('https://gitlab.internal.example');
+      } finally {
+        delete process.env.WARDEN_VCS_BASE_URL;
+      }
+    });
+  });
+
   it('executes the file only when the operator vouches for the checkout', async () => {
     await withTempDir(async (dir) => {
       const sentinel = join(dir, 'CONFIG_EXECUTED');
