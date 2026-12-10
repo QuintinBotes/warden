@@ -22,7 +22,7 @@
   },
   "dependencies": {
     "@warden/core": "workspace:*",
-    "playwright": "^1.52.0",
+    "playwright": "^1.65.2",
     "zod": "^4.6.6"
   },
   "devDependencies": {

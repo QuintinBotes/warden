@@ -21,9 +21,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@octokit/app": "^16.1.2",
+    "@octokit/app": "^16.1.5",
     "@octokit/rest": "^22.0.1",
-    "@octokit/webhooks": "^14.2.0",
+    "@octokit/webhooks": "^14.3.0",
     "@warden/agent": "workspace:*",
     "@warden/core": "workspace:*",
     "@warden/coverage-sync": "workspace:*",
