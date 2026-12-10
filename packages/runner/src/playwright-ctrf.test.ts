@@ -180,3 +180,87 @@ describe('playwrightJsonToCtrf — an interrupted run', () => {
     expect(summary).toMatchObject({ tests: 2, passed: 1, failed: 0, skipped: 0, pending: 1 });
   });
 });
+
+describe('never greener than Playwright itself', () => {
+  const pass = { status: 'passed', duration: 1 };
+  const fail = { status: 'failed', duration: 1, error: { message: 'boom' } };
+  const convert = (tests: unknown[], rest: object = {}) =>
+    playwrightJsonToCtrf({
+      suites: [{ title: 'a.spec.ts', file: 'a.spec.ts', specs: [{ title: 'pays', tests }] }],
+      ...rest,
+    }).results;
+
+  it('reports a failure in any project, not only the last', () => {
+    const { tests, summary } = convert([
+      { projectName: 'chromium', status: 'unexpected', results: [fail] },
+      { projectName: 'webkit', status: 'expected', results: [pass] },
+    ]);
+    expect(summary).toMatchObject({ tests: 2, passed: 1, failed: 1 });
+    expect(tests.map((t) => [t.suite, t.status])).toEqual([
+      ['[chromium]', 'failed'],
+      ['[webkit]', 'passed'],
+    ]);
+  });
+
+  it.each([
+    ['a test.fail that fails is a pass', 'expected', [fail], 'passed'],
+    ['a test.fail that passes is a failure', 'unexpected', [pass], 'failed'],
+    ['a test that never got to run is unfinished', 'skipped', [], 'pending'],
+    ['an interrupted test is unfinished', 'skipped', [{ status: 'interrupted' }], 'pending'],
+  ])('%s', (_name, status, results, expected) => {
+    const { tests } = convert([{ status, expectedStatus: 'passed', results }]);
+    expect(tests[0]!.status).toBe(expected);
+  });
+
+  it('says when a test needed a retry', () => {
+    const { tests } = convert([{ status: 'flaky', results: [fail, pass] }]);
+    expect(tests[0]).toMatchObject({ status: 'passed', flaky: true, retries: 1 });
+  });
+
+  it('fails the run on an error outside any test', () => {
+    const { tests, summary } = playwrightJsonToCtrf(
+      {
+        suites: [],
+        errors: [
+          { message: 'Cannot find module x', location: { file: '/repo/e2e/a.spec.ts', line: 3 } },
+        ],
+      },
+      { cwd: '/repo' },
+    ).results;
+    expect(summary.failed).toBe(1);
+    expect(tests[0]).toMatchObject({ filePath: 'e2e/a.spec.ts', line: 3 });
+    expect(tests[0]!.message).toContain('Cannot find module x');
+  });
+
+  it('leaves a filter that matched nothing to the gate', () => {
+    const report = playwrightJsonToCtrf({ errors: [{ message: 'Error: No tests found' }] });
+    expect(report.results.tests).toEqual([]);
+  });
+
+  it('keeps same-named tests in different describes apart', () => {
+    const spec = { title: 'works', tests: [{ status: 'expected', results: [pass] }] };
+    const { tests } = playwrightJsonToCtrf({
+      suites: [
+        {
+          title: 'a.spec.ts',
+          suites: [
+            { title: 'cart', specs: [spec] },
+            { title: 'checkout', specs: [spec] },
+          ],
+        },
+      ],
+    }).results;
+    expect(tests.map((t) => t.suite)).toEqual(['cart', 'checkout']);
+  });
+
+  it('gives paths from the repository, not from the test folder', () => {
+    const { tests } = playwrightJsonToCtrf(
+      {
+        config: { rootDir: '/repo/e2e' },
+        suites: [{ file: 'a.spec.ts', specs: [{ title: 'x', file: 'a.spec.ts', tests: [] }] }],
+      },
+      { cwd: '/repo' },
+    ).results;
+    expect(tests[0]!.filePath).toBe('e2e/a.spec.ts');
+  });
+});

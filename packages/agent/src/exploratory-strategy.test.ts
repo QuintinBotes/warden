@@ -21,71 +21,69 @@ describe('ExploratoryStrategy', () => {
     expect(new ExploratoryStrategy().name).toBe('exploratory');
   });
 
-  it('drives the browser and returns findings mapped from the provider tool calls', async () => {
-    const provider = fakeProvider({
-      text: 'Explored the checkout flow.',
-      toolCalls: [
-        {
-          name: 'report_finding',
-          input: {
-            title: 'Checkout accepts negative quantity',
-            severity: 'HIGH',
-            steps: ['Open cart', 'Set quantity to -1', 'Checkout'],
-            expected: 'Validation error',
-            actual: 'Order placed with negative total',
-          },
-        },
-      ],
-    });
-    const browser = fakeBrowserSession();
-    const strategy = new ExploratoryStrategy();
+  const bug = {
+    name: 'report_finding',
+    input: {
+      title: 'Checkout accepts negative quantity',
+      severity: 'HIGH',
+      expected: 'Validation error',
+      actual: 'Order placed with negative total',
+      check: { kind: 'text_visible', value: 'Total: -10' },
+    },
+  };
+  const brokenPage = { url: 'http://localhost:3000/checkout', title: 'Cart', text: 'Total: -10' };
 
-    const output = await strategy.run({
+  it('drives the browser and returns what the model reported', async () => {
+    const provider = fakeProvider({ text: 'Explored the checkout flow.', toolCalls: [bug] });
+    const browser = fakeBrowserSession({ page: brokenPage });
+
+    const output = await new ExploratoryStrategy().run({
       provider,
       browser,
       url: 'http://localhost:3000/checkout',
       config,
+      artifactsDir: 'out',
     });
 
-    // AgentOutput shape
-    expect(Array.isArray(output.findings)).toBe(true);
-    expect(output.findings).toHaveLength(1);
-    expect(output.findings[0]).toMatchObject({
-      title: 'Checkout accepts negative quantity',
-      severity: 'HIGH',
-    });
-    expect(output.findings[0]!.steps.length).toBeGreaterThan(0);
-    expect(typeof output.markdownReport).toBe('string');
-    expect(output.markdownReport.length).toBeGreaterThan(0);
-
-    // it actually exercised the injected browser
-    expect(browser.actions.some((a) => a.startsWith('goto'))).toBe(true);
-    // the provider was consulted
-    expect(provider.calls.some((c) => c.method === 'generateWithTools')).toBe(true);
+    expect(output.findings).toMatchObject([
+      {
+        title: 'Checkout accepts negative quantity',
+        severity: 'HIGH',
+        steps: ['Open http://localhost:3000/checkout', expect.stringContaining('Resize')],
+        screenshotPath: 'out/finding-1.png',
+      },
+    ]);
+    expect(output.markdownReport).toContain('Explored the checkout flow.');
+    expect(browser.actions[0]).toBe('goto http://localhost:3000/checkout');
+    expect(browser.actions).toContain('screenshot out/finding-1.png');
   });
 
-  it('normalizes unknown severities and missing fields to safe defaults', async () => {
-    const provider = fakeProvider({
-      toolCalls: [{ name: 'report_finding', input: { title: 'Weird' } }],
-    });
+  it('gives an unknown severity a safe default', async () => {
     const output = await new ExploratoryStrategy().run({
-      provider,
-      browser: fakeBrowserSession(),
+      provider: fakeProvider({
+        toolCalls: [{ ...bug, input: { ...bug.input, severity: 'APOCALYPTIC' } }],
+      }),
+      browser: fakeBrowserSession({ page: brokenPage }),
       config,
     });
     expect(output.findings[0]!.severity).toBe('MEDIUM');
-    expect(output.findings[0]!.steps).toEqual([]);
   });
 
   it('produces a non-empty report even when no findings are reported', async () => {
-    const provider = fakeProvider({ text: 'No issues found.' });
     const output = await new ExploratoryStrategy().run({
-      provider,
+      provider: fakeProvider({ text: 'No issues found.' }),
       browser: fakeBrowserSession(),
       config,
     });
     expect(output.findings).toEqual([]);
     expect(output.markdownReport.length).toBeGreaterThan(0);
+  });
+
+  it('refuses a provider that cannot hold a conversation', async () => {
+    const { startChat: _none, ...provider } = fakeProvider();
+    await expect(
+      new ExploratoryStrategy().run({ provider, browser: fakeBrowserSession(), config }),
+    ).rejects.toThrow(/cannot hold a tool-using conversation/);
   });
 
   it('throws a BrowserError when no browser session is provided', async () => {
@@ -96,47 +94,24 @@ describe('ExploratoryStrategy', () => {
     });
   });
 
-  it('prepends the CUJ mission brief and walks the journey steps when input.cuj is set', async () => {
-    const provider = fakeProvider({ text: 'done' });
-    const browser = fakeBrowserSession();
-
-    await new ExploratoryStrategy().run({
-      provider,
-      browser,
-      url: 'http://localhost:3000/checkout',
-      config,
-      cuj: missionCuj,
-    });
-
-    const prompt = provider.calls.find((c) => c.method === 'generateWithTools')!.prompt;
-    // the mission brief is in the captured prompt
-    expect(prompt).toContain('Mission brief: Guest checkout');
-    expect(prompt).toContain('payments');
-    // the session walked the journey's ordered steps (cart before pay)
-    const actIndexCart = browser.actions.findIndex((a) => a.includes('Add item to cart'));
-    const actIndexPay = browser.actions.findIndex((a) => a.includes('Pay'));
-    expect(actIndexCart).toBeGreaterThanOrEqual(0);
-    expect(actIndexPay).toBeGreaterThan(actIndexCart);
-  });
-
-  it('is byte-for-byte backward-compatible when input.cuj is absent', async () => {
-    const run = async (withCuj: boolean) => {
+  it('asks for the journey steps in order when input.cuj is set', async () => {
+    const promptFor = async (cuj?: Cuj): Promise<string> => {
       const provider = fakeProvider({ text: 'done' });
-      const browser = fakeBrowserSession();
       await new ExploratoryStrategy().run({
         provider,
-        browser,
-        url: 'http://localhost:3000/checkout',
+        browser: fakeBrowserSession(),
         config,
-        ...(withCuj ? { cuj: missionCuj } : {}),
+        ...(cuj && { cuj }),
       });
-      const prompt = provider.calls.find((c) => c.method === 'generateWithTools')!.prompt;
-      return { prompt, actions: browser.actions };
+      return provider.calls[0]!.prompt;
     };
 
-    const withoutCuj = await run(false);
-    // no mission brief, and no `act` step-walking calls leak into the default path
-    expect(withoutCuj.prompt).not.toContain('Mission brief');
-    expect(withoutCuj.actions.some((a) => a.startsWith('act'))).toBe(false);
+    const prompt = await promptFor(missionCuj);
+    expect(prompt).toContain('Mission brief: Guest checkout');
+    expect(prompt).toContain('payments');
+    expect(prompt.indexOf('1. Add item to cart')).toBeGreaterThan(-1);
+    expect(prompt.indexOf('2. Pay')).toBeGreaterThan(prompt.indexOf('1. Add item to cart'));
+
+    expect(await promptFor()).not.toContain('Mission brief');
   });
 });

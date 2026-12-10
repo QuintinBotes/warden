@@ -243,6 +243,8 @@ export function buildProgram(deps: ProgramDeps = {}): Command {
     .description('Run an AI agent strategy (exploratory | generative | healer)')
     .requiredOption('--strategy <name>', 'exploratory | generative | healer')
     .option('--url <url>', 'target URL for the exploratory strategy')
+    .option('--base <sha>', 'base commit of the change under test; needs --head')
+    .option('--head <sha>', 'head commit of the change under test; needs --base')
     .option('--pr-number <n>', 'the PR this run is associated with', (v) => Number.parseInt(v, 10))
     .requiredOption('--output <path>', 'path the AgentOutput JSON is written to')
     .option('--cwd <dir>', 'working directory config is loaded from')
@@ -256,6 +258,8 @@ export function buildProgram(deps: ProgramDeps = {}): Command {
       async (opts: {
         strategy: string;
         url?: string;
+        base?: string;
+        head?: string;
         prNumber?: number;
         output: string;
         cwd?: string;
@@ -272,6 +276,8 @@ export function buildProgram(deps: ProgramDeps = {}): Command {
           const result = await runAgent({
             strategy: opts.strategy as StrategyName,
             url: opts.url,
+            base: opts.base,
+            head: opts.head,
             prNumber: opts.prNumber,
             output: opts.output,
             cwd: opts.cwd,

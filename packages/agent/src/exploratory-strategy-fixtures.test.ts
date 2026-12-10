@@ -18,7 +18,7 @@ describe('ExploratoryStrategy fixtures integration', () => {
       config,
       fixtures: catalog,
     });
-    const prompt = provider.calls.find((c) => c.method === 'generateWithTools')!.prompt;
+    const prompt = provider.calls.find((c) => c.method === 'chat')!.prompt;
     expect(prompt).toContain('Seeded fixtures for this run');
     expect(prompt).toContain('order.openOrder');
     expect(prompt).toContain('ORD-pr482-a1b2-041');
@@ -31,7 +31,7 @@ describe('ExploratoryStrategy fixtures integration', () => {
       browser: fakeBrowserSession(),
       config,
     });
-    const prompt = provider.calls.find((c) => c.method === 'generateWithTools')!.prompt;
+    const prompt = provider.calls.find((c) => c.method === 'chat')!.prompt;
     expect(prompt).not.toContain('Seeded fixtures');
   });
 });

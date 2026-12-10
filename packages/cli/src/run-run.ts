@@ -3,6 +3,7 @@ import path from 'node:path';
 import {
   contentId,
   createLogger,
+  ctrfTestIdentity,
   escapeRegExp,
   loadConfig,
   ProviderError,
@@ -180,11 +181,6 @@ export interface RunRunResult {
   cujReports?: CujHealthReport[];
 }
 
-/** Stable CTRF test identity — mirrors `ctrfToExecution` so ids line up. */
-function ctrfIdentity(test: CTRFReport['results']['tests'][number]): string {
-  return test.filePath ? `${test.filePath}::${test.name}` : test.name;
-}
-
 /** Flake rate counting both hard FAILs and results that flaked to a non-FAIL. */
 function flakeRateWithFlags(history: TestResult[]): number {
   if (history.length === 0) return 0;
@@ -197,7 +193,7 @@ function collectFirstFailures(report: CTRFReport): Map<string, FailureContext> {
   const map = new Map<string, FailureContext>();
   for (const test of report.results.tests) {
     if (test.status !== 'failed') continue;
-    const id = contentId('TC', ctrfIdentity(test));
+    const id = contentId('TC', ctrfTestIdentity(test));
     const failure: FailureContext = { testCode: '', errorMessage: test.message ?? '' };
     if (test.trace) failure.stackTrace = test.trace;
     map.set(id, failure);
@@ -245,9 +241,11 @@ async function runRetryRounds(
     const idToName = new Map<string, string>();
     const failedIds: string[] = [];
     for (const test of failed) {
-      const id = contentId('TC', ctrfIdentity(test));
+      const id = contentId('TC', ctrfTestIdentity(test));
       failedIds.push(id);
-      idToName.set(id, test.name);
+      // Playwright matches `--grep` against the describe titles and the test title joined by spaces.
+      const grep = test.extra?.['grep'];
+      idToName.set(id, typeof grep === 'string' ? grep : test.name);
     }
 
     const candidateIds = selectRetryCandidates(failedIds, {

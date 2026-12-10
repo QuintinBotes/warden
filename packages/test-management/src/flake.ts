@@ -1,5 +1,6 @@
 import {
   CTRFReportSchema,
+  ctrfTestIdentity,
   type CTRFReport,
   type CTRFTest,
   type FlakeImpact,
@@ -16,15 +17,6 @@ export function computeFlakeRate(history: TestResult[]): number {
 /** A test case should be quarantined once its flake rate lands strictly between 20% and 80%. */
 export function shouldQuarantine(rate: number): boolean {
   return rate > 0.2 && rate < 0.8;
-}
-
-/**
- * Stable identity for a CTRF test: `filePath::name` when a file path is present, else the bare
- * name. Mirrors the identity `ctrfToExecution` hashes into a `testCaseId`, so retry-reconciliation
- * keys line up with the execution the CLI ultimately reports.
- */
-function ctrfIdentity(test: CTRFTest): string {
-  return test.filePath ? `${test.filePath}::${test.name}` : test.name;
 }
 
 /**
@@ -53,7 +45,7 @@ export interface RetryReconciliation {
  * subset) into one reconciled report. A test's final status is its LAST attempt; `flakeFlag` is
  * true when an earlier attempt failed but a later one passed; `retries` is the number of extra
  * attempts the test appeared in. Pure — no clock reads, no I/O — so retry sequences are trivial to
- * construct as fixtures. Tests are keyed strictly by identity (`filePath::name`), so a crash
+ * construct as fixtures. Tests are keyed strictly by {@link ctrfTestIdentity}, so a crash
  * mid-round degrades to "fewer attempts recorded", never cross-contaminating another test.
  */
 export function reconcileRetries(attempts: CTRFReport[]): RetryReconciliation {
@@ -63,7 +55,7 @@ export function reconcileRetries(attempts: CTRFReport[]): RetryReconciliation {
 
   for (const attempt of attempts) {
     for (const test of attempt.results.tests) {
-      const id = ctrfIdentity(test);
+      const id = ctrfTestIdentity(test);
       if (!seen.has(id)) {
         seen.add(id);
         order.push(id);
@@ -82,9 +74,14 @@ export function reconcileRetries(attempts: CTRFReport[]): RetryReconciliation {
     if (!final) continue;
     const retries = list.length - 1;
     const earlierFailed = list.slice(0, -1).some((t) => t.status === 'failed');
-    const flakeFlag = final.status === 'passed' && earlierFailed;
+    const flakeFlag = final.status === 'passed' && (earlierFailed || final.flaky === true);
     meta.set(id, { retries, flakeFlag });
-    tests.push({ ...final });
+    // On the test itself too: the CTRF file is all `warden report aggregate` gets to read.
+    tests.push({
+      ...final,
+      ...(retries > 0 && { retries: retries + (final.retries ?? 0) }),
+      ...(flakeFlag && { flaky: true }),
+    });
   }
 
   const first = attempts[0];

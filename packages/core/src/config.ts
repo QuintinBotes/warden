@@ -57,6 +57,14 @@ export const WardenConfigSchema = z.object({
       // Used only when the primary provider has no key; the supported way to run keyless is
       // `'ollama'`. A fallback with no credentials of its own fails the same way the primary does.
       fallbackProvider: providerEnum.optional(),
+      // Hard stops for an agent run. Reaching one ends the run and the report says which.
+      limits: z
+        .object({
+          maxSteps: z.number().int().positive().default(40),
+          maxTokens: z.number().int().positive().default(400_000),
+          timeoutMs: z.number().int().positive().default(600_000),
+        })
+        .default({}),
       ollama: z
         .object({
           // Where prompt text is sent, so it is validated rather than taken on trust: an http(s)

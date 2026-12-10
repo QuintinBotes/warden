@@ -1,5 +1,6 @@
 import {
   contentId,
+  ctrfTestIdentity,
   readPriority,
   type CTRFReport,
   type TestExecution,
@@ -36,7 +37,7 @@ export interface CtrfToExecutionOptions {
   /** Defaults to `'ci'`. */
   environment?: string;
   /**
-   * Retry/flake metadata keyed by test identity (`filePath::name`, else bare name) — the same
+   * Retry/flake metadata keyed by `ctrfTestIdentity` — the same
    * identity used to derive `testCaseId`. When present for a test, its `retries`/`flakeFlag` are
    * stamped from here (instead of the hardcoded `0`/`false`), and a flaky pass becomes `FLAKY`.
    */
@@ -54,15 +55,17 @@ export function ctrfToExecution(
   opts: CtrfToExecutionOptions = {},
 ): TestExecution {
   const results: TestResult[] = report.results.tests.map((test) => {
-    const identity = test.filePath ? `${test.filePath}::${test.name}` : test.name;
+    const identity = ctrfTestIdentity(test);
     const meta = opts.retryMeta?.get(identity);
+    // Warden's own retry rounds and the runner's native ones both make a test flaky.
+    const flaky = meta?.flakeFlag === true || test.flaky === true;
     const result: TestResult = {
       testCaseId: contentId('TC', identity),
       name: test.name,
-      status: meta?.flakeFlag ? 'FLAKY' : CTRF_STATUS_MAP[test.status],
+      status: flaky ? 'FLAKY' : CTRF_STATUS_MAP[test.status],
       duration: test.duration,
-      retries: meta?.retries ?? 0,
-      flakeFlag: meta?.flakeFlag ?? false,
+      retries: Math.max(meta?.retries ?? 0, test.retries ?? 0),
+      flakeFlag: flaky,
       artifacts: [],
     };
     // Criticality reaches the gate only if the runner marked it. `blockOnCritical` and
@@ -74,6 +77,18 @@ export function ctrfToExecution(
     if (test.filePath !== undefined) {
       result.filePath = test.filePath;
     }
+    if (test.line !== undefined) {
+      result.line = test.line;
+    }
+    // Media the runner captured, so the dashboard and the PR report can link to it.
+    const media = (key: string): string | undefined =>
+      typeof test.extra?.[key] === 'string' ? (test.extra[key] as string) : undefined;
+    const screenshotPath = media('screenshot') ?? media('screenshotPath');
+    const videoPath = media('video') ?? media('videoPath');
+    const tracePath = media('trace') ?? media('tracePath');
+    if (screenshotPath) result.screenshotPath = screenshotPath;
+    if (videoPath) result.videoPath = videoPath;
+    if (tracePath) result.tracePath = tracePath;
     // The dashboard groups and filters results by where they came from. A Vitest run reports
     // a suite and no file path, so dropping this left every result in such a run ungroupable.
     if (test.suite !== undefined) {

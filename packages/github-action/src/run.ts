@@ -237,6 +237,8 @@ export async function run(deps: ActionDeps = {}): Promise<RunResult> {
         strategy,
         url: appUrl,
         prNumber: pr.number,
+        // A diff nobody could read is not handed on: the agent still runs, without it.
+        ...(riskScore !== null && { baseSha: pr.baseSha, headSha: pr.headSha }),
         provider,
         model: model || undefined,
         // Deliberately not under `reportsDir`: an AgentOutput is not a CTRF report, and the

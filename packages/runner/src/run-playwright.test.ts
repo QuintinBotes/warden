@@ -152,3 +152,25 @@ describe('runPlaywright binary resolution', () => {
     expect((await readFile(`${cli}.cwd`, 'utf-8')).trim()).toContain('no-playwright');
   });
 });
+
+describe('reading the result', () => {
+  const report = (status: string) =>
+    JSON.stringify({
+      suites: [{ specs: [{ title: 'x', tests: [{ status, results: [{ status: 'passed' }] }] }] }],
+    });
+  const fake = async (body: string) => {
+    await mkdir(join(root, 'node_modules', '.bin'), { recursive: true });
+    await writeFakeCli(join(root, 'node_modules', '.bin', 'playwright'), body);
+  };
+
+  it('is not confused by a project that prints to stdout', async () => {
+    await fake(`echo hello\ncat > "$PLAYWRIGHT_JSON_OUTPUT_FILE" <<'J'\n${report('expected')}\nJ`);
+    const { results } = await runPlaywright({ cwd: root });
+    expect(results.summary).toMatchObject({ tests: 1, passed: 1 });
+  });
+
+  it('does not believe a green report from a run that failed', async () => {
+    await fake(`cat <<'J'\n${report('expected')}\nJ\nexit 1`);
+    await expect(runPlaywright({ cwd: root })).rejects.toThrow(/cannot be trusted/);
+  });
+});
