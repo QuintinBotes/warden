@@ -243,7 +243,9 @@ describe('runAgent', () => {
   });
 
   it('fires onBugFound on every configured plugin, once per finding', async () => {
-    const browser = fakeBrowserSession({ page: { url: '/', title: 'Home', text: 'Welcome' } });
+    const browser = fakeBrowserSession({
+      page: { url: '/', title: 'Home', text: 'Error processing payment' },
+    });
     const provider = fakeProvider({
       toolCalls: [
         {
@@ -254,6 +256,7 @@ describe('runAgent', () => {
             steps: ['Add to cart', 'Checkout'],
             expected: 'Payment confirmed',
             actual: 'Error processing payment',
+            check: { kind: 'text_visible', value: 'Error processing payment' },
           },
         },
       ],

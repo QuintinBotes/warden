@@ -90,6 +90,8 @@ export const TestResultSchema = z.object({
   name: z.string().optional(),
   /** Source file the test lives in, preserved from the runner for the dashboard/reporters. */
   filePath: z.string().optional(),
+  /** 1-based line of the test in `filePath`, when known — where a check-run annotation lands. */
+  line: z.number().int().positive().optional(),
   /**
    * Suite the test belongs to, preserved from the runner. Runners that report a suite
    * instead of a file path (Vitest, Jest) leave `filePath` empty, and this is then the

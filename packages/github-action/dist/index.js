@@ -35638,7 +35638,7 @@ var coerce = {
 };
 var NEVER = INVALID;
 
-// ../core/dist/chunk-PXEITAP7.js
+// ../core/dist/chunk-5KNJ6EFC.js
 var TestStatus = external_exports.enum(["PASS", "FAIL", "SKIP", "BLOCKED", "FLAKY"]);
 var Priority = external_exports.enum(["P1", "P2", "P3"]);
 var TestType = external_exports.enum([
@@ -35704,6 +35704,8 @@ var TestResultSchema = external_exports.object({
   name: external_exports.string().optional(),
   /** Source file the test lives in, preserved from the runner for the dashboard/reporters. */
   filePath: external_exports.string().optional(),
+  /** 1-based line of the test in `filePath`, when known — where a check-run annotation lands. */
+  line: external_exports.number().int().positive().optional(),
   /**
    * Suite the test belongs to, preserved from the runner. Runners that report a suite
    * instead of a file path (Vitest, Jest) leave `filePath` empty, and this is then the
@@ -35769,6 +35771,11 @@ var CTRFTestSchema = external_exports.object({
    */
   suite: external_exports.string().optional(),
   tags: external_exports.array(external_exports.string()).optional(),
+  /** 1-based line of the test in `filePath`, when the runner reports one. */
+  line: external_exports.number().int().positive().optional(),
+  /** Extra attempts the runner made, and whether the test only passed on one of them. */
+  retries: external_exports.number().int().nonnegative().optional(),
+  flaky: external_exports.boolean().optional(),
   extra: external_exports.record(external_exports.string(), external_exports.unknown()).optional()
 });
 var CTRFSummarySchema = external_exports.object({
@@ -35882,6 +35889,12 @@ var WardenConfigSchema = external_exports.object({
     // Used only when the primary provider has no key; the supported way to run keyless is
     // `'ollama'`. A fallback with no credentials of its own fails the same way the primary does.
     fallbackProvider: providerEnum.optional(),
+    // Hard stops for an agent run. Reaching one ends the run and the report says which.
+    limits: external_exports.object({
+      maxSteps: external_exports.number().int().positive().default(40),
+      maxTokens: external_exports.number().int().positive().default(4e5),
+      timeoutMs: external_exports.number().int().positive().default(6e5)
+    }).default({}),
     ollama: external_exports.object({
       // Where prompt text is sent, so it is validated rather than taken on trust: an http(s)
       // URL, never `file:`/`javascript:`/a bare hostname. A config read from the repo under
@@ -36736,7 +36749,7 @@ async function runTier(exec2, opts) {
   );
 }
 async function runAgent(exec2, opts) {
-  const { strategy, url, prNumber, provider, model, output, ...execOpts } = opts;
+  const { strategy, url, prNumber, baseSha, headSha, provider, model, output, ...execOpts } = opts;
   const cliArgs = [
     "agent",
     "--strategy",
@@ -36750,6 +36763,7 @@ async function runAgent(exec2, opts) {
     "--output",
     output
   ];
+  if (baseSha && headSha) cliArgs.push("--base", baseSha, "--head", headSha);
   if (model) cliArgs.push("--model", model);
   await exec2(CLI_LAUNCHER, cliLauncherArgs(cliArgs), execOpts);
 }
@@ -36912,6 +36926,8 @@ async function run(deps = {}) {
         strategy,
         url: appUrl,
         prNumber: pr.number,
+        // A diff nobody could read is not handed on: the agent still runs, without it.
+        ...riskScore !== null && { baseSha: pr.baseSha, headSha: pr.headSha },
         provider,
         model: model || void 0,
         // Deliberately not under `reportsDir`: an AgentOutput is not a CTRF report, and the

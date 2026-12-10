@@ -124,12 +124,14 @@ export async function runAgent(
     strategy: string;
     url: string;
     prNumber: number;
+    baseSha?: string;
+    headSha?: string;
     provider: string;
     model?: string;
     output: string;
   } & ExecOptions,
 ): Promise<void> {
-  const { strategy, url, prNumber, provider, model, output, ...execOpts } = opts;
+  const { strategy, url, prNumber, baseSha, headSha, provider, model, output, ...execOpts } = opts;
   const cliArgs = [
     'agent',
     '--strategy',
@@ -143,6 +145,7 @@ export async function runAgent(
     '--output',
     output,
   ];
+  if (baseSha && headSha) cliArgs.push('--base', baseSha, '--head', headSha);
   if (model) cliArgs.push('--model', model);
   await exec(CLI_LAUNCHER, cliLauncherArgs(cliArgs), execOpts);
 }

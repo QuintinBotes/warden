@@ -8,7 +8,7 @@ export { computeChangeSurface } from './compute-change-surface';
 export { selectTiers } from './select-tiers';
 export { evaluateExitCriteria } from './evaluate-exit-criteria';
 export { dispatchAgents } from './dispatch-agents';
-export { analyzeChangeSurface, parseNameStatus } from './analyze-change-surface';
+export { analyzeChangeSurface, parseNameStatus, readDiff } from './analyze-change-surface';
 export { firePluginHooks, type PluginHookOutcome } from './fire-plugin-hooks';
 
 // --- Accessibility + performance budgets: shared gate combinator ---

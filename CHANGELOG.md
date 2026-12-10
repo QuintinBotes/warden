@@ -6,8 +6,26 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- **The exploratory agent explores.** The model now drives the browser itself, reads the page after
+  every action, and gets the diff (`warden agent --base --head`). It can only report a symptom that
+  is on the page at that moment, and Warden replays its steps in a clean browser before calling the
+  bug verified. `ai.limits` caps the steps, tokens and time. The strategy needs a provider that
+  implements `startChat`; all four built-in ones do (#23).
+- **Test identity includes the suite**, so same-named tests in different `describe` blocks or
+  Playwright projects keep separate histories. Flake history recorded under the old ids starts over.
+
 ### Fixed
 
+- **The merge gate no longer reads greener than Playwright.** A failure in any Playwright project
+  now counts, where only the last project's result did. A spec that fails to import or a
+  `globalSetup` that throws blocks instead of warning. `test.fail()` and Playwright's own retries
+  are read the way Playwright reads them, and a test that needed a retry is reported as flaky
+  (#18, #19, #20).
+- **`warden run` survives a project that prints to stdout.** Playwright's report is read from a
+  file (#21).
+- **A refused or cut-off model answer is an error**, where it read as "no bugs found" (#25).
 - **`warden run` exits `1` when the gate blocks.** The command computed a gate decision and threw
   it away: Playwright's non-zero exit is discarded on purpose (the JSON report is needed from a red
   run too), and nothing downstream looked at the decision, so `warden run` exited `0` whether the

@@ -18,6 +18,10 @@ import {
 export interface PlaywrightLocator {
   click(): Promise<void>;
   fill(value: string): Promise<void>;
+  selectOption?(value: string): Promise<unknown>;
+  ariaSnapshot?(): Promise<string>;
+  nth?(index: number): PlaywrightLocator;
+  or?(other: PlaywrightLocator): PlaywrightLocator;
 }
 
 /**
@@ -27,8 +31,11 @@ export interface PlaywrightLocator {
  */
 export interface PlaywrightPage {
   goto(url: string): Promise<unknown>;
-  getByRole(role: string, options?: { name?: string }): PlaywrightLocator;
+  getByRole(role: string, options?: { name?: string; exact?: boolean }): PlaywrightLocator;
   getByLabel(label: string): PlaywrightLocator;
+  getByPlaceholder?(text: string): PlaywrightLocator;
+  locator?(selector: string): PlaywrightLocator;
+  keyboard?: { press(key: string): Promise<void> };
   screenshot(options: { path: string }): Promise<unknown>;
   url(): string;
   title(): Promise<string>;
@@ -46,17 +53,29 @@ const NO_AI_ACTIONS =
 export function buildPlaywrightSession(
   page: PlaywrightPage,
   cleanup?: () => Promise<void>,
+  extras: Pick<BrowserSession, 'problems' | 'fresh'> = {},
 ): BrowserSession {
   return {
+    ...extras,
     async goto(url) {
       await page.goto(url);
     },
-    async click(role, name) {
-      await page.getByRole(role, { name }).click();
+    async click(role, name, nth) {
+      const matches = page.getByRole(role, { name, exact: true });
+      await (nth === undefined ? matches : (matches.nth?.(nth) ?? matches)).click();
     },
     async fill(label, value) {
-      await page.getByLabel(label).fill(value);
+      const byLabel = page.getByLabel(label);
+      const byPlaceholder = page.getByPlaceholder?.(label);
+      await (byPlaceholder && byLabel.or ? byLabel.or(byPlaceholder) : byLabel).fill(value);
     },
+    ...(page.keyboard && { press: (key: string) => page.keyboard!.press(key) }),
+    async select(label, value) {
+      await page.getByLabel(label).selectOption?.(value);
+    },
+    ...(page.locator && {
+      snapshot: async () => (await page.locator!('body').ariaSnapshot?.()) ?? '',
+    }),
     async act() {
       throw new BrowserError(`act() ${NO_AI_ACTIONS}`);
     },
@@ -88,27 +107,61 @@ export class PlaywrightEngine implements BrowserEngine {
     // Lazy import: only pull in Playwright (and require a browser binary) when actually launching.
     const { chromium } = await import('playwright');
     const browser = await chromium.launch({ headless: opts.headless });
-    // Record video for the whole context and start a trace with screenshots so the dashboard's
-    // E2E replay (WS2-20) has media to show for every result.
-    const context = await browser.newContext({
-      viewport: opts.viewport,
-      baseURL: opts.baseUrl,
-      recordVideo: { dir: this.mediaDir },
-    });
-    await context.tracing.start({ screenshots: true, snapshots: true });
-    const page = await context.newPage();
-    page.setDefaultTimeout(opts.timeout);
 
-    const cleanup = async () => {
-      try {
-        await context.tracing.stop({ path: `${this.mediaDir}/trace.zip` });
-      } catch {
-        // tracing may not have started cleanly; tearing down regardless.
+    const open = async (media: boolean): Promise<BrowserSession> => {
+      // Video and a trace with screenshots give the dashboard's E2E replay something to show.
+      const context = await browser.newContext({
+        viewport: opts.viewport,
+        baseURL: opts.baseUrl,
+        ...(opts.storageState && { storageState: opts.storageState }),
+        ...(media && { recordVideo: { dir: this.mediaDir } }),
+      });
+      if (media) await context.tracing.start({ screenshots: true, snapshots: true });
+
+      // A page the app links to is not the app: without this, one click on an external link has
+      // the agent filling in a stranger's forms.
+      const allowed = opts.allowedOrigins;
+      if (allowed) {
+        await context.route('**/*', (route) => {
+          const request = route.request();
+          const leaving =
+            request.isNavigationRequest() && !allowed.includes(new URL(request.url()).origin);
+          return leaving ? route.abort('blockedbyclient') : route.fallback();
+        });
       }
-      await context.close();
-      await browser.close();
+
+      const page = await context.newPage();
+      page.setDefaultTimeout(opts.timeout);
+
+      const problems: string[] = [];
+      page.on('pageerror', (err) => problems.push(`Uncaught exception: ${err.message}`));
+      page.on('console', (msg) => {
+        if (msg.type() === 'error') problems.push(`Console error: ${msg.text()}`);
+      });
+      page.on('response', (res) => {
+        if (res.status() >= 500) {
+          problems.push(`HTTP ${res.status()}: ${res.request().method()} ${res.url()}`);
+        }
+      });
+
+      const close = async () => {
+        if (media) {
+          try {
+            await context.tracing.stop({ path: `${this.mediaDir}/trace.zip` });
+          } catch {
+            // tracing may not have started cleanly; tearing down regardless.
+          }
+        }
+        await context.close();
+        if (media) await browser.close();
+      };
+
+      return buildPlaywrightSession(page as unknown as PlaywrightPage, close, {
+        problems: () => [...problems],
+        fresh: () => open(false),
+      });
     };
 
-    return buildPlaywrightSession(page as unknown as PlaywrightPage, cleanup);
+    return open(true);
   }
 }

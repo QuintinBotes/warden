@@ -2,6 +2,7 @@ import OpenAI from 'openai';
 import {
   ProviderError,
   type GenerateOptions,
+  type LLMChat,
   type LLMProvider,
   type Tool,
   type ToolCallResult,
@@ -48,6 +49,7 @@ export function mapToOpenAITool(tool: Tool): OpenAITool {
 }
 
 interface OpenAIToolCallLike {
+  id?: string;
   function?: { name?: string; arguments?: string };
 }
 
@@ -67,7 +69,7 @@ function extractText(response: unknown): string {
   return typeof content === 'string' ? content : '';
 }
 
-function extractToolCalls(response: unknown): { name: string; input: unknown }[] {
+function extractToolCalls(response: unknown): { id: string; name: string; input: unknown }[] {
   const toolCalls = messageOf(response).tool_calls;
   if (!Array.isArray(toolCalls)) return [];
   return toolCalls
@@ -85,7 +87,7 @@ function extractToolCalls(response: unknown): { name: string; input: unknown }[]
           input = rawArgs;
         }
       }
-      return { name: call.function.name, input };
+      return { id: call.id ?? '', name: call.function.name, input };
     });
 }
 
@@ -118,8 +120,51 @@ export class OpenAIProvider implements LLMProvider {
     const text = extractText(response);
     return {
       text: text.length > 0 ? text : undefined,
-      toolCalls: extractToolCalls(response),
+      toolCalls: extractToolCalls(response).map(({ name, input }) => ({ name, input })),
       raw: response,
+    };
+  }
+
+  startChat(tools: Tool[], options?: GenerateOptions): LLMChat {
+    const { messages: first, ...base } = this.baseArgs('', options);
+    // Everything but the empty user turn `baseArgs` ends on, i.e. the system prompt if any.
+    const messages = (first as Record<string, unknown>[]).slice(0, -1);
+    return {
+      send: async (input) => {
+        if (typeof input === 'string') messages.push({ role: 'user', content: input });
+        else {
+          for (const r of input) {
+            messages.push({ role: 'tool', tool_call_id: r.id, content: r.content });
+          }
+        }
+        const response = (await this.call({
+          ...base,
+          messages,
+          tools: tools.map(mapToOpenAITool),
+        })) as {
+          choices?: { message?: { refusal?: string | null }; finish_reason?: string }[];
+          usage?: { prompt_tokens?: number; completion_tokens?: number };
+        };
+        const choice = response.choices?.[0];
+        if (choice?.message) messages.push(choice.message as Record<string, unknown>);
+        const toolCalls = extractToolCalls(response);
+        return {
+          text: extractText(response),
+          toolCalls,
+          stop:
+            choice?.finish_reason === 'length'
+              ? 'truncated'
+              : choice?.finish_reason === 'content_filter' || choice?.message?.refusal
+                ? 'refused'
+                : toolCalls.length > 0
+                  ? 'tools'
+                  : 'done',
+          usage: {
+            inputTokens: response.usage?.prompt_tokens ?? 0,
+            outputTokens: response.usage?.completion_tokens ?? 0,
+          },
+        };
+      },
     };
   }
 

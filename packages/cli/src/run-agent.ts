@@ -17,7 +17,7 @@ import {
 } from '@warden/core';
 import { createProvider, createStrategy, type CreateProviderOptions } from '@warden/agent';
 import { createEngine, type EngineDeps } from '@warden/runner';
-import { firePluginHooks } from '@warden/orchestrator';
+import { analyzeChangeSurface, firePluginHooks, readDiff } from '@warden/orchestrator';
 
 /** Options for {@link runAgent}. */
 export interface RunAgentOptions {
@@ -27,6 +27,9 @@ export interface RunAgentOptions {
   url?: string;
   /** The PR this run is associated with, for logging/traceability. */
   prNumber?: number;
+  /** The change under test, as a base and a head commit. The agent reads the diff between them. */
+  base?: string;
+  head?: string;
   /** Path the `AgentOutput` JSON is written to. */
   output: string;
   /**
@@ -63,6 +66,23 @@ function stubLLMProvider(): LLMProvider {
     },
     async generateWithTools() {
       return { text: refusal, toolCalls: [], raw: {} };
+    },
+    startChat() {
+      let turn = 0;
+      return {
+        async send() {
+          // One harmless action, so the browser wiring is exercised too.
+          const act = turn++ === 0;
+          return {
+            text: refusal,
+            toolCalls: act
+              ? [{ id: 'stub', name: 'set_viewport', input: { device: 'mobile' } }]
+              : [],
+            stop: act ? 'tools' : 'done',
+            usage: { inputTokens: 0, outputTokens: 0 },
+          };
+        },
+      };
     },
   };
 }
@@ -166,17 +186,31 @@ export async function runAgent(
       headless: cfg.browser.headless,
       viewport: cfg.browser.viewport,
       timeout: cfg.browser.timeout,
-      ...(opts.url !== undefined && { baseUrl: opts.url }),
+      ...(opts.url !== undefined && {
+        baseUrl: opts.url,
+        allowedOrigins: [new URL(opts.url).origin],
+      }),
     });
     ownsBrowser = true;
   }
+
+  const change =
+    opts.base !== undefined && opts.head !== undefined
+      ? {
+          diff: readDiff(opts.base, opts.head, cwd),
+          changeSurface: analyzeChangeSurface(opts.base, opts.head, cfg, cwd),
+        }
+      : undefined;
+  const diff = deps.diff ?? change?.diff;
+  const changeSurface = deps.changeSurface ?? change?.changeSurface;
 
   const input: AgentInput = {
     provider,
     config: cfg,
     ...(browser !== undefined && { browser }),
-    ...(deps.diff !== undefined && { diff: deps.diff }),
-    ...(deps.changeSurface !== undefined && { changeSurface: deps.changeSurface }),
+    ...(diff !== undefined && { diff }),
+    ...(changeSurface !== undefined && { changeSurface }),
+    artifactsDir: path.dirname(opts.output),
     ...(opts.url !== undefined && { url: opts.url }),
     ...(deps.failure !== undefined && { failure: deps.failure }),
   };

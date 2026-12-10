@@ -20,6 +20,11 @@ export const CTRFTestSchema = z.object({
    */
   suite: z.string().optional(),
   tags: z.array(z.string()).optional(),
+  /** 1-based line of the test in `filePath`, when the runner reports one. */
+  line: z.number().int().positive().optional(),
+  /** Extra attempts the runner made, and whether the test only passed on one of them. */
+  retries: z.number().int().nonnegative().optional(),
+  flaky: z.boolean().optional(),
   extra: z.record(z.string(), z.unknown()).optional(),
 });
 export type CTRFTest = z.infer<typeof CTRFTestSchema>;
@@ -45,6 +50,16 @@ export const CTRFReportSchema = z.object({
   }),
 });
 export type CTRFReport = z.infer<typeof CTRFReportSchema>;
+
+/**
+ * Stable identity of one test: file, suite and title. The suite matters — two `describe` blocks
+ * may hold the same title, and one title runs once per runner project (`[webkit] cart`) — because
+ * results that share an identity are treated as attempts of the same test, and a pass then hides
+ * the other one's failure.
+ */
+export function ctrfTestIdentity(test: CTRFTest): string {
+  return [test.filePath, test.suite, test.name].filter(Boolean).join('::');
+}
 
 /**
  * Merges several CTRF reports into one (e.g. smoke + regression + api tiers).

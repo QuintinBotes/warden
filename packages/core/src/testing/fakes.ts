@@ -1,4 +1,4 @@
-import type { LLMProvider } from '../llm';
+import type { ChatTurn, LLMProvider } from '../llm';
 import type { BrowserSession, PageState } from '../browser';
 import type { Reporter } from '../reporter';
 import type { ChangeSurface, DiffFile } from '../change-surface';
@@ -27,6 +27,8 @@ export function fakeProvider(
   opts: {
     text?: string;
     toolCalls?: { name: string; input: unknown }[];
+    /** What `startChat` answers, turn by turn. Defaults to one action, `toolCalls`, then `text`. */
+    turns?: Partial<ChatTurn>[];
   } = {},
 ): FakeProvider {
   const calls: { method: string; prompt: string }[] = [];
@@ -40,6 +42,34 @@ export function fakeProvider(
     async generateWithTools(prompt) {
       calls.push({ method: 'generateWithTools', prompt });
       return { text: opts.text ?? '', toolCalls: opts.toolCalls ?? [], raw: {} };
+    },
+    startChat() {
+      const turns: Partial<ChatTurn>[] = opts.turns ?? [
+        {
+          toolCalls: [
+            { name: 'set_viewport', input: { device: 'mobile' } },
+            ...(opts.toolCalls ?? []),
+          ].map((call, i) => ({ id: `call-${i}`, ...call })),
+        },
+        { text: opts.text ?? '' },
+      ];
+      let next = 0;
+      return {
+        async send(input) {
+          calls.push({
+            method: 'chat',
+            prompt: typeof input === 'string' ? input : JSON.stringify(input),
+          });
+          const turn = turns[next++] ?? {};
+          return {
+            text: '',
+            toolCalls: [],
+            stop: turn.toolCalls?.length ? 'tools' : 'done',
+            usage: { inputTokens: 100, outputTokens: 10 },
+            ...turn,
+          };
+        },
+      };
     },
   };
 }

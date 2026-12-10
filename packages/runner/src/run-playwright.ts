@@ -1,4 +1,7 @@
 import { spawn } from 'node:child_process';
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { BrowserError, type CTRFReport } from '@warden/core';
 import { playwrightJsonToCtrf } from './playwright-ctrf';
 import { resolvePlaywrightCli } from './playwright-cli';
@@ -34,48 +37,67 @@ export interface RunPlaywrightOptions {
   connectUrl?: string;
 }
 
-function shellPlaywright(opts: RunPlaywrightOptions): Promise<CTRFReport> {
+async function shellPlaywright(opts: RunPlaywrightOptions): Promise<CTRFReport> {
   const args = ['test', '--reporter=json'];
   if (opts.grep) args.push('--grep', opts.grep);
   if (opts.configPath) args.push('--config', opts.configPath);
   if (opts.shard) args.push('--shard', opts.shard);
 
-  const gridEnv = opts.connectUrl ? { PLAYWRIGHT_CONNECT_WS_ENDPOINT: opts.connectUrl } : {};
-  const env = { ...process.env, ...gridEnv, ...opts.env };
   const cwd = opts.cwd ?? process.cwd();
   // Resolved, never fetched: `npx playwright` installs the package when the repo has none, so a
   // repo that never asked for Playwright got one downloaded and a run that tested nothing.
-  const cli = resolvePlaywrightCli(cwd, env);
+  const cli = resolvePlaywrightCli(cwd, { ...process.env, ...opts.env });
 
-  return new Promise<string>((resolve, reject) => {
-    const child = spawn(cli, args, { cwd, env });
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (chunk: Buffer) => {
-      stdout += chunk.toString();
-    });
-    child.stderr.on('data', (chunk: Buffer) => {
-      stderr += chunk.toString();
-    });
-    child.on('error', reject);
-    // Playwright exits non-zero when tests fail but still emits the JSON report on stdout, so we
-    // resolve on close regardless of exit code and only fail if there is no JSON at all.
-    child.on('close', () => {
-      if (!stdout.trim()) {
-        reject(new BrowserError(`playwright produced no JSON output. stderr: ${stderr}`));
-        return;
-      }
-      resolve(stdout);
-    });
-  }).then((stdout) => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'warden-playwright-'));
+  try {
+    // To a file, not stdout: a `console.log` in the project's config or global setup shares
+    // stdout with the report and makes it unparseable. Older Playwrights read only the _NAME.
+    const jsonPath = path.join(tmp, 'report.json');
+    const env = {
+      ...process.env,
+      ...(opts.connectUrl && { PLAYWRIGHT_CONNECT_WS_ENDPOINT: opts.connectUrl }),
+      ...opts.env,
+      PLAYWRIGHT_JSON_OUTPUT_FILE: jsonPath,
+      PLAYWRIGHT_JSON_OUTPUT_NAME: jsonPath,
+    };
+
+    // Playwright exits non-zero when tests fail and still writes its report, so the exit code is
+    // a cross-check below rather than an error here.
+    const run = await new Promise<{ code: number | null; stdout: string; stderr: string }>(
+      (resolve, reject) => {
+        const child = spawn(cli, args, { cwd, env });
+        let stdout = '';
+        let stderr = '';
+        child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()));
+        child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString()));
+        child.on('error', reject);
+        child.on('close', (code) => resolve({ code, stdout, stderr }));
+      },
+    );
+
+    const raw = await fs.readFile(jsonPath, 'utf-8').catch(() => run.stdout);
+    if (!raw.trim()) {
+      throw new BrowserError(`playwright produced no JSON output. stderr: ${run.stderr}`);
+    }
     let json: unknown;
     try {
-      json = JSON.parse(stdout);
+      json = JSON.parse(raw);
     } catch (err) {
       throw new BrowserError(`failed to parse playwright JSON report: ${(err as Error).message}`);
     }
-    return playwrightJsonToCtrf(json, { toolVersion: opts.toolVersion });
-  });
+
+    const report = playwrightJsonToCtrf(json, { toolVersion: opts.toolVersion, cwd });
+    const { tests, summary } = report.results;
+    if (run.code !== 0 && tests.length > 0 && summary.failed === 0 && summary.pending === 0) {
+      throw new BrowserError(
+        `playwright exited with ${run.code} but its report names no failing test, so the result ` +
+          `cannot be trusted. stderr: ${run.stderr}`,
+      );
+    }
+    return report;
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
 }
 
 /**
@@ -83,19 +105,10 @@ function shellPlaywright(opts: RunPlaywrightOptions): Promise<CTRFReport> {
  * the project has no Playwright installed — Warden will not download one to fill the gap.
  */
 export function runPlaywright(opts: RunPlaywrightOptions = {}): Promise<CTRFReport> {
-  return runOrReject(opts);
+  return shellPlaywright(opts);
 }
 
 /** Run Playwright-driven API tests (defaults to the `@api` grep tag) and return a CTRF report. */
 export function runApiTests(opts: RunPlaywrightOptions = {}): Promise<CTRFReport> {
-  return runOrReject({ grep: '@api', ...opts });
-}
-
-/** Keeps resolution failures on the returned promise rather than throwing synchronously. */
-function runOrReject(opts: RunPlaywrightOptions): Promise<CTRFReport> {
-  try {
-    return shellPlaywright(opts);
-  } catch (err) {
-    return Promise.reject(err);
-  }
+  return shellPlaywright({ grep: '@api', ...opts });
 }
