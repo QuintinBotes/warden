@@ -167,7 +167,7 @@ See [Reporting](reporting.md).
 
 ### `gates` — the merge gate
 
-These are the rules `warden run` and `warden report aggregate` decide `BLOCK` / `WARN` / `PASS` by.
+These are the rules `warden run`, `warden report aggregate` and `warden gate` decide `BLOCK` / `WARN` / `PASS` by.
 
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|

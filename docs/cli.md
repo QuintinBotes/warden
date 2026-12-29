@@ -337,6 +337,33 @@ gate reaching a decision. A file that *is* a CTRF report but does not match the 
 command, naming the file and the fields at fault: skipping it would drop real test results and
 report a smaller run than actually happened.
 
+## `warden gate`
+
+Decide the gate from CTRF reports and post nothing. It is `warden report aggregate` without the
+pull request: no `--pr`, no token and no network, so it runs on your own machine, in a release job
+or in any CI system.
+
+```bash
+warden gate --reports ./reports --json
+```
+
+| Flag | Description |
+|------|-------------|
+| `--reports <dir>` | Directory to read CTRF reports from, searched recursively. Relative to the directory you run in, not to `--cwd`. |
+| `--cwd <dir>` | Directory `warden.config.ts` is loaded from. Defaults to the current directory. With no config there, the default policy applies. |
+| `--json` | Print the machine-readable gate report on stdout instead of the human line, which moves to stderr. |
+
+The reports are read and the decision is made by the same code as
+[`warden report aggregate`](#warden-report), so the verdict, the JSON and the exit code are the same
+for the same reports and [`gates`](configuration.md#gates--the-merge-gate) policy:
+
+- `BLOCK` exits `1`. `PASS` and `WARN` exit `0`.
+- A directory with no CTRF report in it is `WARN "no tests ran"` and exits `0`.
+- A missing directory, a file that cannot be read or parsed, or a CTRF report that does not match
+  the schema is an error: exit `1`, the reason on stderr and nothing on stdout. That is how to tell
+  an error from a `BLOCK`, which does print its verdict.
+- JSON that is not a CTRF report (no top-level `results` object) is skipped without a message.
+
 ## `warden plan`
 
 Emit a canonical Test Plan (Markdown) with objective, scope, entry/exit criteria, and risk sections.
@@ -401,9 +428,9 @@ Use the exit code to fail a CI step when the gate blocks:
 warden report aggregate --reports ./reports --pr 123   # exits 1 on BLOCK
 ```
 
-Two commands compute a gate and therefore honour this: `warden run` (the tier it just ran) and
-`warden report aggregate` (every CTRF file it merged). The rest exit `0` unless they error. Both
-print the decision they exited on first, and everything the command was asked to produce is
+Three commands compute a gate and therefore honour this: `warden run` (the tier it just ran),
+`warden report aggregate` and `warden gate` (every CTRF file they merged). The rest exit `0` unless
+they error. All print the decision they exited on first, and everything the command was asked to produce is
 written before it exits: the CTRF report, the PR comment, the check run. A non-zero exit means
 "the gate blocked", never "the work did not happen" — which is why the Action reads the gate
 report out of a run that exited `1` instead of reporting it as a crashed step.
