@@ -112,7 +112,7 @@ is caught.
 
 Thresholds are configurable under [`gates`](configuration.md#gates--the-merge-gate), and the same
 policy decides the gate on every surface — the PR comment, the check run, the job summary, `warden
-run`'s exit code, and `warden report aggregate`.
+run`'s exit code, `warden report aggregate`, and `warden gate`.
 
 Two things enforce the decision, and neither is the PR comment. `warden report aggregate` **exits `1` on `BLOCK`**, failing the CI step it runs in even if every API call it made failed; and it creates the `Warden QA` check run described above, which you can mark as a required status check so the merge button itself stays disabled.
 

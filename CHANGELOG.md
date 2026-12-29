@@ -414,6 +414,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **`warden gate --reports <dir>`** decides the gate without a pull request. It reads the CTRF
+  reports, prints the decision (`--json` for the machine-readable gate report) and posts nothing,
+  so it needs no token and no network. It shares its code with `warden report aggregate`: the same
+  reports and policy give the same verdict and exit code (#45).
 - **`warden report aggregate --head-sha <sha>`**, and the `warden init` scaffold now passes
   `github.event.pull_request.head.sha` to it. On a `pull_request` event `$GITHUB_SHA` is the
   merge commit, while a required status check is read off the PR's head commit — a check run on

@@ -71,6 +71,29 @@ export interface RunReportResult {
 }
 
 /**
+ * Decides the gate for a directory of CTRF reports and posts nothing: no token, no network, no
+ * pull request. `warden gate` is this alone, and {@link runReport} is this plus the posting, so
+ * the two commands cannot reach different verdicts over the same reports and policy.
+ */
+export async function runGate(
+  opts: Pick<RunReportOptions, 'reports'> & Partial<Pick<RunReportOptions, 'pr'>>,
+  deps: Pick<RunReportDeps, 'config' | 'aggregate'> = {},
+): Promise<RunReportResult> {
+  const cfg = deps.config ?? defineConfig();
+  const aggregateFn = deps.aggregate ?? aggregate;
+
+  const report = await aggregateFn(opts.reports);
+  const execution = ctrfToExecution(
+    report,
+    opts.pr === undefined ? {} : { triggerRef: String(opts.pr), triggerType: 'pr' },
+  );
+  const gate = computeGateDecision(execution, cfg.gates);
+  // A blocked gate that exits 0 is worse than no gate at all: the CI step it runs in goes green.
+  const exitCode: 0 | 1 = gate.decision === 'BLOCK' ? 1 : 0;
+  return { report, execution, gate, exitCode };
+}
+
+/**
  * Aggregates every CTRF report under `opts.reports` into one, converts it into a
  * `TestExecution`, derives a `GateDecision`, and posts it to the PR: a gate comment via a
  * `PrCommentReporter`, plus — when `reporting.checkRunAnnotations` is on and a head SHA is
@@ -82,16 +105,8 @@ export async function runReport(
   deps: RunReportDeps = {},
 ): Promise<RunReportResult> {
   const cfg = deps.config ?? defineConfig();
-  const aggregateFn = deps.aggregate ?? aggregate;
-
-  const report = await aggregateFn(opts.reports);
-  const execution = ctrfToExecution(report, {
-    triggerRef: String(opts.pr),
-    triggerType: 'pr',
-  });
-  const gate = computeGateDecision(execution, cfg.gates);
-  // A blocked gate that exits 0 is worse than no gate at all: the CI step it runs in goes green.
-  const exitCode: 0 | 1 = gate.decision === 'BLOCK' ? 1 : 0;
+  const result = await runGate(opts, { ...deps, config: cfg });
+  const { execution, gate } = result;
 
   // Multi-SCM path: route the comment (and status, when `headSha` is known) through the
   // configured `VcsProvider`. Used for non-GitHub hosts; GitHub keeps the direct octokit path.
@@ -122,7 +137,7 @@ export async function runReport(
     if (deps.headSha !== undefined) {
       await new VcsCheckReporter(deps.vcs).report(execution, ctx);
     }
-    return { report, execution, gate, exitCode };
+    return result;
   }
 
   if (!deps.octokit) {
@@ -158,12 +173,12 @@ export async function runReport(
     await new CheckRunReporter(deps.octokit).report(execution, ctx);
   }
 
-  return { report, execution, gate, exitCode };
+  return result;
 }
 
 /**
  * Projects a finished report run onto the `GateReport` a CI host reads from
- * `warden report aggregate --json`.
+ * `warden report aggregate --json` or `warden gate --json`.
  *
  * The counts come from the merged CTRF summary rather than from `execution.results`, because
  * that is the number the same run's human line and PR comment are built from — a reader must

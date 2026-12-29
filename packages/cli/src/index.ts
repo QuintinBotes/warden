@@ -8,6 +8,7 @@ export { runAnalyze, type RunAnalyzeOptions, type RunAnalyzeDeps } from './run-a
 export { runRun, type RunRunOptions, type RunRunDeps, type RunRunResult } from './run-run';
 export { runAgent, type RunAgentOptions, type RunAgentDeps } from './run-agent';
 export {
+  runGate,
   runReport,
   toGateReport,
   type RunReportOptions,
