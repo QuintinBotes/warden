@@ -52,6 +52,30 @@ describe('SqliteStore', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  it('answers the newest execution holding a test, with every result it holds for it', () => {
+    store.saveExecution(makeExecution());
+    store.saveExecution(
+      makeExecution({
+        id: 'EXEC-002',
+        triggerRef: 'refs/pull/2',
+        startedAt: new Date('2024-01-02T00:00:00.000Z'),
+        results: [makeResult({ status: 'FAIL' }), makeResult()],
+      }),
+    );
+    store.saveExecution(
+      makeExecution({
+        id: 'EXEC-003',
+        startedAt: new Date('2024-01-03T00:00:00.000Z'),
+        results: [makeResult({ testCaseId: 'TC-002' })],
+      }),
+    );
+
+    const latest = store.getLatestResults('TC-001');
+    expect(latest).toMatchObject({ executionId: 'EXEC-002', triggerRef: 'refs/pull/2' });
+    expect(latest?.results.map((r) => r.status)).toEqual(['FAIL', 'PASS']);
+    expect(store.getLatestResults('TC-404')).toBeUndefined();
+  });
+
   it('round-trips an execution via saveExecution/getExecution', () => {
     const exec = makeExecution();
     store.saveExecution(exec);

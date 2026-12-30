@@ -53158,7 +53158,7 @@ function date4(params) {
   return _coercedDate(ZodDate, params);
 }
 
-// ../core/dist/chunk-5KNJ6EFC.js
+// ../core/dist/chunk-J4J6TH6O.js
 var TestStatus = external_exports.enum(["PASS", "FAIL", "SKIP", "BLOCKED", "FLAKY"]);
 var Priority = external_exports.enum(["P1", "P2", "P3"]);
 var TestType = external_exports.enum([
@@ -53183,6 +53183,8 @@ var RequirementSchema = external_exports.object({
   title: external_exports.string(),
   type: external_exports.enum(["story", "bug", "feature", "epic"]),
   linkedTestIds: external_exports.array(external_exports.string()).default([]),
+  /** The identities (`ctrfTestIdentity`) those ids hash, when the source wrote them down. */
+  linkedTestKeys: external_exports.array(external_exports.string()).optional(),
   coverageStatus: CoverageStatus.default("NOT_TESTED")
 });
 var TestCaseSchema = external_exports.object({

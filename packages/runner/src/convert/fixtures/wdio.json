@@ -1,0 +1,58 @@
+{
+  "tool": "webdriverio",
+  "started": "2026-12-09T19:44:10.809Z",
+  "stopped": "2026-12-09T19:45:25.023Z",
+  "scenarios": [
+    {
+      "suite": "Pane layouts in the real window (spec 051)",
+      "title": "a_new_pane_starts_its_shell_in_the_directory_the_focused_shell_is_in_by_every_route",
+      "file": "tests/e2e/layouts.e2e.ts",
+      "state": "failed",
+      "durationMs": 17342,
+      "error": "Error: ⌘P did not open the command palette\n    at async runPaletteRow (/repo/tests/e2e/layouts.e2e.ts:303:3)\n    at async openBy (/repo/tests/e2e/layouts.e2e.ts:222:3)\n    at async Context.<anonymous> (/repo/tests/e2e/layouts.e2e.ts:527:21)",
+      "screenshot": "../screenshots/pane-layouts-in-the-real-window-spec-051--a-new-pane-starts-its-shell-in-the-directory-the-focused-shell-is-in-by-every-ro--failed.png"
+    },
+    {
+      "suite": "Pane layouts in the real window (spec 051)",
+      "title": "focus_and_resize_by_direction_move_real_shells_and_tell_each_pty_its_new_width",
+      "file": "tests/e2e/layouts.e2e.ts",
+      "state": "failed",
+      "durationMs": 11132,
+      "error": "Error: ⌥⌘up did not put the focus line and the keyboard in pane b7bcd054-726e-4dea-ae1c-bfc72cdb319d; the line is on b7bcd054-726e-4dea-ae1c-bfc72cdb319d, the keyboard in null\n    at <anonymous> (/repo/tests/e2e/layouts.e2e.ts:565:15)\n    at async focusToward (/repo/tests/e2e/layouts.e2e.ts:564:7)\n    at async Context.<anonymous> (/repo/tests/e2e/layouts.e2e.ts:572:5)",
+      "screenshot": "../screenshots/pane-layouts-in-the-real-window-spec-051--focus-and-resize-by-direction-move-real-shells-and-tell-each-pty-its-new-width--failed.png"
+    },
+    {
+      "suite": "Pane layouts in the real window (spec 051)",
+      "title": "no_arrangement_or_move_ends_a_shell_or_loses_what_it_printed",
+      "file": "tests/e2e/layouts.e2e.ts",
+      "state": "failed",
+      "durationMs": 20678,
+      "error": "Error: ⌘P did not open the command palette\n    at async runPaletteRow (/repo/tests/e2e/layouts.e2e.ts:303:3)\n    at async Context.<anonymous> (/repo/tests/e2e/layouts.e2e.ts:652:7)",
+      "screenshot": "../screenshots/pane-layouts-in-the-real-window-spec-051--no-arrangement-or-move-ends-a-shell-or-loses-what-it-printed--failed.png"
+    },
+    {
+      "suite": "Pane layouts in the real window (spec 051)",
+      "title": "a_pane_carried_by_its_header_onto_each_edge_and_onto_a_tab_keeps_every_shell",
+      "file": "tests/e2e/layouts.e2e.ts",
+      "state": "passed",
+      "durationMs": 4460,
+      "screenshot": "../screenshots/pane-layouts-in-the-real-window-spec-051--a-pane-carried-by-its-header-onto-each-edge-and-onto-a-tab-keeps-every-shell--passed.png"
+    },
+    {
+      "suite": "Pane layouts in the real window (spec 051)",
+      "title": "a_tasks_terminal_is_a_shell_of_the_persons_own_in_the_worktree_its_launch_cut",
+      "file": "tests/e2e/layouts.e2e.ts",
+      "state": "skipped",
+      "durationMs": 0
+    },
+    {
+      "suite": "Pane layouts in the real window (spec 051)",
+      "title": "a_committed_layout_opens_after_its_review_and_runs_nothing_it_names",
+      "file": "tests/e2e/layouts.e2e.ts",
+      "state": "failed",
+      "durationMs": 15491,
+      "error": "Error: ⌘P did not open the command palette\n    at async runPaletteRow (/repo/tests/e2e/layouts.e2e.ts:303:3)\n    at async Context.<anonymous> (/repo/tests/e2e/layouts.e2e.ts:946:5)",
+      "screenshot": "../screenshots/pane-layouts-in-the-real-window-spec-051--a-committed-layout-opens-after-its-review-and-runs-nothing-it-names--failed.png"
+    }
+  ]
+}

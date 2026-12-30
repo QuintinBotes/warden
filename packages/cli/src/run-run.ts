@@ -22,7 +22,6 @@ import {
   type ReportContext,
   type Reporter,
   type TestExecution,
-  type TestResult,
   type WardenConfig,
 } from '@warden/core';
 import { mergeGateDecisions } from '@warden/cuj';
@@ -40,9 +39,7 @@ import {
 } from '@warden/test-management';
 import { createFlakeClassifier, createProvider } from '@warden/agent';
 import { ctrfToExecution } from './ctrf-execution';
-
-/** How many recent executions to consider when computing a test case's flake history. */
-const HISTORY_LIMIT = 1000;
+import { HISTORY_LIMIT, isQuarantined } from './flake-state';
 
 /** A `MetricsEmitter` that may implement the optional flake-classification method. */
 type FlakeAwareMetricsEmitter = MetricsEmitter & {
@@ -181,13 +178,6 @@ export interface RunRunResult {
   cujReports?: CujHealthReport[];
 }
 
-/** Flake rate counting both hard FAILs and results that flaked to a non-FAIL. */
-function flakeRateWithFlags(history: TestResult[]): number {
-  if (history.length === 0) return 0;
-  const flaky = history.filter((r) => r.status === 'FAIL' || r.flakeFlag).length;
-  return flaky / history.length;
-}
-
 /** Failure contexts from the first attempt, keyed by `testCaseId`, for the classifier. */
 function collectFirstFailures(report: CTRFReport): Map<string, FailureContext> {
   const map = new Map<string, FailureContext>();
@@ -306,8 +296,7 @@ async function reconcileFlakeState(
   // Snapshot quarantine state from prior history BEFORE this run is persisted.
   const prevState = new Map<string, boolean>();
   for (const r of flakyResults) {
-    const history = store.getRecentExecutions(r.testCaseId, HISTORY_LIMIT);
-    prevState.set(r.testCaseId, shouldQuarantine(flakeRateWithFlags(history)));
+    prevState.set(r.testCaseId, isQuarantined(store, r.testCaseId));
   }
 
   try {
@@ -323,7 +312,7 @@ async function reconcileFlakeState(
   let newlyQuarantined = 0;
   for (const r of flakyResults) {
     const history = store.getRecentExecutions(r.testCaseId, HISTORY_LIMIT);
-    const nowQuarantined = shouldQuarantine(flakeRateWithFlags(history));
+    const nowQuarantined = isQuarantined(store, r.testCaseId);
     const prevQuarantined = prevState.get(r.testCaseId) ?? false;
     if (nowQuarantined !== prevQuarantined) {
       try {

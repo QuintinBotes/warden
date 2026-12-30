@@ -1,0 +1,28 @@
+    Blocking waiting for file lock on build directory
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.75s
+     Running unittests src/lib.rs (target/debug/build/shop-core/2fb50e99efc3fa62/out/shop_core-2fb50e99efc3fa62)
+
+running 4 tests
+test tests::prints ... ignored, needs a printer
+test tests::adds ... ok
+test tests::refuses_a_negative - should panic ... ok
+test tests::rounds_up ... FAILED
+
+failures:
+
+---- tests::rounds_up stdout ----
+test tests::printed_by_a_test ... ok
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+thread 'tests::rounds_up' (269812722) panicked at src/lib.rs:22:9:
+assertion `left == right` failed: the total rounds up
+  left: 3
+ right: 4
+
+
+failures:
+    tests::rounds_up
+
+test result: FAILED. 2 passed; 1 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`

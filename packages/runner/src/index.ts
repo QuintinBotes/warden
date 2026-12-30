@@ -9,6 +9,7 @@ export { createEngine, type EngineDeps } from './create-engine';
 export { PlaywrightEngine } from './playwright-engine';
 export { ClaudeChromeEngine, type ClaudeChromeMcpClient } from './claude-chrome-engine';
 export { playwrightJsonToCtrf, type PlaywrightJsonToCtrfOptions } from './playwright-ctrf';
+export { cargoLogToCtrf, ConvertError, vitestJsonToCtrf, wdioJsonToCtrf } from './convert';
 export { runPlaywright, runApiTests, type RunPlaywrightOptions } from './run-playwright';
 export { findPlaywrightCli, resolvePlaywrightCli, PLAYWRIGHT_BIN_ENV } from './playwright-cli';
 

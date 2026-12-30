@@ -37,6 +37,14 @@ export interface QuarantineEvent {
   at: Date;
 }
 
+/** One test case's results in the newest execution that holds it. */
+export interface LatestResults {
+  executionId: string;
+  startedAt: Date;
+  triggerRef: string;
+  results: TestResult[];
+}
+
 interface ExecutionRow {
   id: string;
   testPlanId: string;
@@ -198,6 +206,30 @@ export class SqliteStore {
       }
     }
     return results;
+  }
+
+  /**
+   * The newest execution holding `testCaseId`, with every result it holds for it: one identity can
+   * report more than once in a run. `undefined` when no execution holds it.
+   */
+  getLatestResults(testCaseId: string): LatestResults | undefined {
+    const execution = this.db
+      .prepare(
+        `SELECT id, startedAt, triggerRef FROM executions
+         WHERE id IN (SELECT executionId FROM results WHERE testCaseId = ?)
+         ORDER BY startedAt DESC, id DESC LIMIT 1`,
+      )
+      .get(testCaseId) as Pick<ExecutionRow, 'id' | 'startedAt' | 'triggerRef'> | undefined;
+    if (!execution) return undefined;
+    const rows = this.db
+      .prepare(`SELECT data FROM results WHERE executionId = ? AND testCaseId = ? ORDER BY seq ASC`)
+      .all(execution.id, testCaseId) as ResultRow[];
+    return {
+      executionId: execution.id,
+      startedAt: new Date(execution.startedAt),
+      triggerRef: execution.triggerRef,
+      results: rows.map((row) => TestResultSchema.parse(JSON.parse(row.data))),
+    };
   }
 
   /**
