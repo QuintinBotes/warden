@@ -31,6 +31,7 @@ import {
   resolveVcsRepoRef,
   runAgent as defaultRunAgent,
   runAnalyze as defaultRunAnalyze,
+  runGate,
   runInit as defaultRunInit,
   runPlan,
   runReport as defaultRunReport,
@@ -312,6 +313,28 @@ export function buildProgram(deps: ProgramDeps = {}): Command {
     stdout.write(`${JSON.stringify(toGateReport(result), null, 2)}\n`);
     stderr.write(human);
   };
+
+  program
+    .command('gate')
+    .description('Decide the gate from CTRF reports and post nothing (no token, no network)')
+    .requiredOption('--reports <dir>', 'directory of CTRF report JSON files to merge')
+    .option('--cwd <dir>', 'working directory config is loaded from')
+    .option(
+      '--json',
+      'print the machine-readable gate report on stdout (the human line moves to stderr)',
+    )
+    .action(async (opts: { reports: string; cwd?: string; json?: boolean }) => {
+      try {
+        const result = await runGate(
+          { reports: opts.reports },
+          { config: await loadConfig(opts.cwd) },
+        );
+        writeGateOutcome(result, opts.json === true);
+        applyGateExitCode(result.gate, proc);
+      } catch (err) {
+        fail(err);
+      }
+    });
 
   const report = program.command('report').description('Reporting commands');
 

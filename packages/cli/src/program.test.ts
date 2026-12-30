@@ -285,3 +285,119 @@ describe('the warden CLI exit code carries the gate decision', () => {
     expect(process.exitCode).toBeUndefined();
   });
 });
+
+describe('warden gate', () => {
+  const HOST_ENV = ['GITHUB_TOKEN', 'GITHUB_REPOSITORY', 'GITLAB_TOKEN', 'CI_PROJECT_PATH'];
+  let dir: string;
+  let reports: string;
+  let previousCwd: string;
+
+  beforeEach(async () => {
+    dir = await fs.mkdtemp(path.join(tmpdir(), 'warden-gate-'));
+    reports = path.join(dir, 'reports');
+    await fs.mkdir(reports);
+    previousCwd = process.cwd();
+    for (const name of HOST_ENV) vi.stubEnv(name, undefined);
+  });
+
+  afterEach(async () => {
+    process.chdir(previousCwd);
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+
+  const writeReport = (name: string, statuses: ('PASS' | 'FAIL' | 'SKIP')[]) =>
+    fs.writeFile(
+      path.join(reports, name),
+      JSON.stringify(
+        executionToCtrf(
+          fixtureExecution({
+            results: statuses.map((status, i) => ({
+              testCaseId: `TC-${i}`,
+              filePath: 'tests/checkout.spec.ts',
+              status,
+              duration: 10,
+              retries: 0,
+              flakeFlag: false,
+            })),
+          }),
+        ),
+      ),
+      'utf-8',
+    );
+
+  it.each([
+    { name: 'failing', statuses: ['PASS', 'FAIL'] as const, decision: 'BLOCK', exitCode: 1 },
+    { name: 'passing', statuses: ['PASS'] as const, decision: 'PASS', exitCode: undefined },
+    // The shipped floor of 90 blocks this one, so a PASS proves the configured policy was read.
+    { name: 'half-skipped', statuses: ['PASS', 'SKIP'] as const, decision: 'PASS' },
+    { name: 'zero-report', statuses: undefined, decision: 'WARN', exitCode: undefined },
+  ])(
+    'agrees with `report aggregate` on a $name directory, and only that one posts',
+    async ({ statuses, decision, exitCode }) => {
+      const host = await startStubHost();
+      try {
+        if (statuses) await writeReport('tier.json', [...statuses]);
+        await fs.writeFile(
+          path.join(dir, 'warden.config.ts'),
+          `export default { gates: { blockOnPassRateBelowPercent: 10 }, vcs: { provider: 'gitlab', baseUrl: '${host.url}' } };\n`,
+          'utf-8',
+        );
+        const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+        const gate = harness();
+        await gate.parse(['gate', '--reports', reports, '--cwd', dir, '--json']);
+        expect(fetchSpy).not.toHaveBeenCalled();
+
+        process.chdir(dir); // `report aggregate` only reads its config from the cwd
+        const posted = harness({ env: { GITLAB_TOKEN: 'x', CI_PROJECT_PATH: 'acme/app' } });
+        await posted.parse(['report', 'aggregate', '--reports', reports, '--pr', '1', '--json']);
+        expect(fetchSpy).toHaveBeenCalled();
+
+        expect(JSON.parse(gate.stdout()).gate.decision).toBe(decision);
+        expect(gate.proc.exitCode).toBe(exitCode);
+        expect(gate.stdout()).toBe(posted.stdout());
+        expect(gate.stderr()).toBe(posted.stderr());
+        expect(gate.proc.exitCode).toBe(posted.proc.exitCode);
+      } finally {
+        await host.close();
+      }
+    },
+  );
+
+  it('prints one readable line without --json', async () => {
+    await writeReport('tier.json', ['FAIL']);
+    const h = harness();
+
+    await h.parse(['gate', '--reports', reports, '--cwd', dir]);
+
+    expect(h.stdout()).toBe('gate: BLOCK — 1 test(s) failed\n');
+    expect(h.stderr()).toBe('');
+  });
+
+  it.each([
+    { name: 'a missing reports folder', file: undefined },
+    { name: 'a truncated report beside a passing one', file: '{"results": {' },
+    { name: 'a CTRF report that breaks the schema', file: '{"results": {"tests": []}}' },
+  ])('prints no verdict and exits 1 on $name', async ({ file }) => {
+    await writeReport('passing.json', ['PASS']);
+    if (file !== undefined) await fs.writeFile(path.join(reports, 'bad.json'), file, 'utf-8');
+    const h = harness();
+
+    await expect(
+      h.parse([
+        'gate',
+        '--reports',
+        file === undefined ? path.join(dir, 'absent') : reports,
+        '--cwd',
+        dir,
+        '--json',
+      ]),
+    ).rejects.toThrow();
+
+    expect(h.stdout()).toBe('');
+    expect(h.stderr()).toMatch(/^warden: /);
+    expect(h.proc.exitCode).toBe(1);
+  });
+});
