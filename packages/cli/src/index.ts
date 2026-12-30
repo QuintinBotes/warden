@@ -15,6 +15,22 @@ export {
   type RunReportDeps,
   type RunReportResult,
 } from './run-report';
+export {
+  CONVERT_FORMATS,
+  runConvert,
+  type ConvertFormat,
+  type RunConvertOptions,
+} from './run-convert';
+export { runIngest, type RunIngestOptions, type RunIngestResult } from './run-ingest';
+export {
+  COVERAGE_SCHEMA,
+  describeCoverage,
+  runCoverage,
+  type CoverageReport,
+  type FlakyTest,
+  type KeyCoverage,
+  type RequirementCoverage,
+} from './run-coverage';
 export { runPlan, type RunPlanOptions } from './run-plan';
 export { createOverwriteConfirm, type ConfirmIo } from './confirm-overwrite';
 export {

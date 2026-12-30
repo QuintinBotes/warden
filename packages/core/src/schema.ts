@@ -46,6 +46,8 @@ export const RequirementSchema = z.object({
   title: z.string(),
   type: z.enum(['story', 'bug', 'feature', 'epic']),
   linkedTestIds: z.array(z.string()).default([]),
+  /** The identities (`ctrfTestIdentity`) those ids hash, when the source wrote them down. */
+  linkedTestKeys: z.array(z.string()).optional(),
   coverageStatus: CoverageStatus.default('NOT_TESTED'),
 });
 export type Requirement = z.infer<typeof RequirementSchema>;

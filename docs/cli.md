@@ -364,6 +364,134 @@ for the same reports and [`gates`](configuration.md#gates--the-merge-gate) polic
   an error from a `BLOCK`, which does print its verdict.
 - JSON that is not a CTRF report (no top-level `results` object) is skipped without a message.
 
+## `warden convert`
+
+Turn the output of a test tool Warden does not run itself into a CTRF report.
+
+```bash
+warden convert --from vitest-json vitest.json --out ctrf/vitest.json
+warden convert --from cargo-log cargo.log --out ctrf/cargo.json
+warden convert --from wdio-json layouts.e2e.json --out ctrf/e2e-layouts.json
+```
+
+| Flag | Description |
+|------|-------------|
+| `--from <format>` | `vitest-json`, `cargo-log` or `wdio-json`. |
+| `--out <file>` | Where the CTRF report is written. Its directory is made when it is not there. |
+| `--repo-root <dir>` | Directory a Vitest report's file paths are made relative to. Defaults to the current one. |
+
+A test's identity is its file, suite and name, joined by `::`. Each format fills that in with what
+its tool reports, and [`warden ingest`](#warden-ingest) and [`warden coverage`](#warden-coverage) name
+tests the same way:
+
+| Format | What to give it | Identity |
+|--------|-----------------|----------|
+| `vitest-json` | The file `vitest run --reporter=json` wrote. | `src/cart.test.ts::cart adds a line` (the `describe` titles and the title, joined by spaces) |
+| `cargo-log` | The combined stdout and stderr of `cargo test --no-fail-fast`. | `shop_core::tests::adds`: the test binary, which is the crate or the integration test's file stem, then the path libtest prints |
+| `wdio-json` | One spec's JSON: `{ tool: "webdriverio", started, stopped, scenarios: [{ suite, title, file, state, durationMs, error?, screenshot? }] }`. WebdriverIO's own reporters do not write this, so it needs a small reporter of your own. | `tests/e2e/cart.e2e.ts::Cart > adds a line` |
+
+An input that is cut off, malformed or of another format is an error: exit `1`, the reason on
+stderr and no report written. That includes a cargo log in which a binary started and did not
+finish, a build that failed, and a run without `--no-fail-fast` that stopped at its first failing
+binary. Two things no input can show, so check the test command's own exit code as well: a *passing*
+cargo log cut off exactly between two binaries, and an error Vitest caught outside every test, which
+its JSON reporter leaves out.
+
+A file Vitest could not load is one failed test. A Vitest test that passed on a retry is flaky.
+libtest reports no time per test, so each cargo test has a duration of `0` and
+`extra.durationUnknown: true`, and the run is dated by when the log was last written.
+
+## `warden ingest`
+
+Store a directory of CTRF reports as one execution, and link requirements to the tests that hold
+them.
+
+```bash
+warden ingest --db warden.sqlite --reports ./ctrf \
+  --requirements requirements.yaml --environment local --trigger-ref "$(git rev-parse HEAD)"
+```
+
+| Flag | Description |
+|------|-------------|
+| `--db <path>` | SQLite store to write: the one `warden run --db` writes and the dashboard reads. Created when it is not there. |
+| `--reports <dir>` | Directory to read CTRF reports from, searched recursively, as `warden gate` does. |
+| `--requirements <file>` | YAML file of requirements, below. |
+| `--environment <name>` | Where the tests ran. Defaults to `ci`. |
+| `--trigger-ref <ref>` | Commit, pull request or tag the run is of. Defaults to `local`. |
+
+```yaml
+- id: REQ-CART
+  title: A cart totals its lines
+  type: story # story, bug, feature or epic
+  tests:
+    - 'src/cart.test.ts::cart totals the lines'
+    - 'shop_core::tests::adds'
+```
+
+```
+ingested 412 result(s) from 3 report(s) as EXEC-6c1f0a2b
+linked 22 requirement(s)
+unlinked: REQ-CART src/cart.test.ts::cart refunds
+wrote warden.sqlite
+```
+
+An `unlinked:` line is a key no execution in the store holds: the requirement names a test that
+never ran under that name. It does not change the exit code, so a pipeline that wants to stop on one
+has to look for the line. When some keys were answered only by an older execution, a line says how
+many.
+
+Ingesting the same reports again replaces their execution rather than adding one. No report, reports
+that hold no test, a report with no start time and a malformed requirements file are errors, and
+nothing is stored. A requirement you take out of the file stays in the store.
+
+## `warden coverage`
+
+Say what the store last observed. It is a question and not a gate: it exits `0` whatever the answer.
+
+```bash
+warden coverage --db warden.sqlite                 # every requirement
+warden coverage --db warden.sqlite --json \
+  --key 'src/cart.test.ts::cart totals the lines'  # one test; repeat --key for more
+```
+
+| Flag | Description |
+|------|-------------|
+| `--db <path>` | SQLite store to read. A path with nothing at it is an error, and no store is made there. |
+| `--key <key>` | A test's identity. Repeatable. |
+| `--json` | Print the machine-readable answer. |
+
+With `--key`, each key answers with the newest execution that holds it:
+
+```json
+{
+  "schema": "warden.coverage/1",
+  "store": "warden.sqlite",
+  "keys": [
+    {
+      "key": "src/cart.test.ts::cart totals the lines",
+      "testCaseId": "TC-8a1f33c0",
+      "requirementIds": ["REQ-CART"],
+      "latest": {
+        "executionId": "EXEC-6c1f0a2b",
+        "startedAt": "2026-12-30T14:20:00.000Z",
+        "triggerRef": "18c74b1",
+        "status": "FAIL",
+        "error": "AssertionError: expected 2 to be 3"
+      },
+      "quarantined": false
+    }
+  ]
+}
+```
+
+`latest` is `null` when no execution holds the key. An empty `requirementIds` means no requirement
+names it. `status` is `PASS`, `FAIL`, `SKIP`, `BLOCKED` or `FLAKY`, and `error` is the first line of
+the failure. A key that reported more than once in one execution answers with its worst result.
+
+Without `--key` the answer holds `requirements`, each with its `status` (`PASSED`, `FAILED`,
+`PARTIAL` or `NOT_TESTED`), `linkedKeys`, `unlinkedKeys` and `latest`, and `flaky`: every tracked test
+that is quarantined or has flaked, with how often it was quarantined.
+
 ## `warden plan`
 
 Emit a canonical Test Plan (Markdown) with objective, scope, entry/exit criteria, and risk sections.

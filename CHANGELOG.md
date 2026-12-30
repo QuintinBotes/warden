@@ -414,6 +414,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **`warden convert`, `warden ingest` and `warden coverage`** bring in suites Warden does not run
+  itself. `convert` turns the output of Vitest, `cargo test` or a WebdriverIO reporter into CTRF, and
+  refuses one that is cut off. `ingest` stores a directory of CTRF reports as one execution and links
+  requirements to the tests that hold them. `coverage` says what the store last observed of a test or
+  of every requirement, for a person or as JSON.
 - **`warden gate --reports <dir>`** decides the gate without a pull request. It reads the CTRF
   reports, prints the decision (`--json` for the machine-readable gate report) and posts nothing,
   so it needs no token and no network. It shares its code with `warden report aggregate`: the same

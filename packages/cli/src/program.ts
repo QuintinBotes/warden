@@ -27,11 +27,16 @@ import { applyGateExitCode, type ProcessLike } from './gate-exit.js';
 import {
   createFetchOctokit,
   createVcsProviderFromEnv,
+  CONVERT_FORMATS,
+  describeCoverage,
   resolveVcsHeadSha,
   resolveVcsRepoRef,
   runAgent as defaultRunAgent,
   runAnalyze as defaultRunAnalyze,
+  runConvert,
+  runCoverage,
   runGate,
+  runIngest,
   runInit as defaultRunInit,
   runPlan,
   runReport as defaultRunReport,
@@ -331,6 +336,82 @@ export function buildProgram(deps: ProgramDeps = {}): Command {
         );
         writeGateOutcome(result, opts.json === true);
         applyGateExitCode(result.gate, proc);
+      } catch (err) {
+        fail(err);
+      }
+    });
+
+  program
+    .command('convert')
+    .description("Convert a test tool's own output to a CTRF report")
+    .argument('<file>', 'the file the tool wrote')
+    .requiredOption('--from <format>', CONVERT_FORMATS.join(' | '))
+    .requiredOption('--out <file>', 'file the CTRF report is written to')
+    .option(
+      '--repo-root <dir>',
+      'directory test files are named relative to, for vitest-json (default: the current one)',
+    )
+    .action(async (file: string, opts: { from: string; out: string; repoRoot?: string }) => {
+      try {
+        const report = await runConvert({ file, ...opts });
+        const { tests, passed, failed } = report.results.summary;
+        stdout.write(`converted ${tests} test(s), ${passed} passed, ${failed} failed\n`);
+        stdout.write(`wrote ${opts.out}\n`);
+      } catch (err) {
+        fail(err);
+      }
+    });
+
+  program
+    .command('ingest')
+    .description('Store CTRF reports as one execution and link requirements to its tests')
+    .requiredOption('--db <path>', 'SQLite store to write; created when it is not there')
+    .requiredOption('--reports <dir>', 'directory of CTRF report JSON files')
+    .option('--requirements <file>', 'YAML file saying which test holds which requirement')
+    .option('--environment <name>', 'where the tests ran', 'ci')
+    .option('--trigger-ref <ref>', 'commit, pull request or tag the run is of', 'local')
+    .action(
+      async (opts: {
+        db: string;
+        reports: string;
+        requirements?: string;
+        environment: string;
+        triggerRef: string;
+      }) => {
+        try {
+          const done = await runIngest(opts);
+          stdout.write(
+            `ingested ${done.results} result(s) from ${done.reports} report(s) as ${done.executionId}\n`,
+          );
+          if (opts.requirements) stdout.write(`linked ${done.linked} requirement(s)\n`);
+          if (done.answeredEarlier > 0) {
+            stdout.write(`${done.answeredEarlier} key(s) answered by an earlier execution only\n`);
+          }
+          for (const { requirementId, key } of done.unlinked) {
+            stdout.write(`unlinked: ${requirementId} ${key}\n`);
+          }
+          stdout.write(`wrote ${opts.db}\n`);
+        } catch (err) {
+          fail(err);
+        }
+      },
+    );
+
+  program
+    .command('coverage')
+    .description('Say what the store last observed of test keys, or of every requirement')
+    .requiredOption('--db <path>', 'SQLite store to read')
+    .option(
+      '--key <key>',
+      'a test key to ask about; repeat it for more',
+      (key, all: string[]) => [...all, key],
+      [] as string[],
+    )
+    .option('--json', 'print the machine-readable answer')
+    .action((opts: { db: string; key: string[]; json?: boolean }) => {
+      try {
+        const report = runCoverage({ db: opts.db, keys: opts.key });
+        stdout.write(opts.json ? `${JSON.stringify(report, null, 2)}\n` : describeCoverage(report));
       } catch (err) {
         fail(err);
       }

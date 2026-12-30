@@ -116,15 +116,14 @@ function looksLikeCtrf(doc: unknown): boolean {
 }
 
 /**
- * Reads every CTRF report at or below `reportsDir` — subdirectories included — and merges them
- * into one.
+ * Reads every CTRF report at or below `reportsDir`, subdirectories included, by path.
  *
  * JSON files that are not CTRF reports are skipped rather than fatal: they are the artifacts
  * directory's other tenants, and the gate must still reach a decision when one is present. A
  * file that *is* CTRF-shaped but fails the schema is fatal — skipping it would drop real test
  * results out of the merge and shrink the run the gate scores.
  */
-export async function aggregate(reportsDir: string): Promise<CTRFReport> {
+export async function readCtrfReports(reportsDir: string): Promise<CTRFReport[]> {
   const jsonFiles = await collectReportFiles(reportsDir);
 
   const reports: CTRFReport[] = [];
@@ -155,5 +154,10 @@ export async function aggregate(reportsDir: string): Promise<CTRFReport> {
     reports.push(parsed.data);
   }
 
-  return mergeCtrf(reports);
+  return reports;
+}
+
+/** Every CTRF report at or below `reportsDir`, merged into one. */
+export async function aggregate(reportsDir: string): Promise<CTRFReport> {
+  return mergeCtrf(await readCtrfReports(reportsDir));
 }
